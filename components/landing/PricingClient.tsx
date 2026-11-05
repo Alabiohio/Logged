@@ -307,12 +307,6 @@ export default function PricingClient({ initialPlans, paygRate: initialPaygRate 
                   </li>
                 </ul>
               </div>
-
-              {/* Bottom Card Footer */}
-              <div className="mt-8 pt-4 border-t border-border/50 text-xs text-text-muted flex items-center justify-between">
-                <span>{isFree ? "No credit card required" : "Cancel anytime"}</span>
-                <span className="font-mono text-[11px]">Instant activation</span>
-              </div>
             </motion.div>
           );
         })}
@@ -417,24 +411,6 @@ export default function PricingClient({ initialPlans, paygRate: initialPaygRate 
             <span className="font-mono text-[11px]">Usage-based</span>
           </div>
         </motion.div>
-      </motion.div>
-
-      {/* Trust & Guarantee Banner */}
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true }}
-        transition={{ delay: 0.3 }}
-        className="mt-14 mx-auto max-w-3xl rounded-2xl border border-border/70 bg-glass/40 p-4 text-center text-xs text-text-muted backdrop-blur-md flex flex-wrap items-center justify-center gap-6"
-      >
-        <div className="flex items-center gap-2">
-          <ShieldCheck size={16} className="text-primary" />
-          <span>Encrypted data in transit & at rest</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <RefreshCw size={15} className="text-primary" />
-          <span>Switch or cancel plans whenever you need</span>
-        </div>
       </motion.div>
     </section>
   );

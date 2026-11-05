@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { username, twoFactor } from "better-auth/plugins";
-import { db } from "./db";
+import { authDb } from "./db";
 import { APP_URL } from "./site-config";
 import * as schema from "./../db/schema";
 import { Resend } from "resend";
@@ -11,7 +11,7 @@ import { sendWelcomeEmail } from "./email";
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 export const auth = betterAuth({
-    database: drizzleAdapter(db, {
+    database: drizzleAdapter(authDb, {
         provider: "pg",
         schema: {
             user: schema.users,

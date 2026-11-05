@@ -22,14 +22,14 @@ export const sessions = pgTable("session", {
 	updatedAt: timestamp("updated_at").notNull(),
 	ipAddress: text("ip_address"),
 	userAgent: text("user_agent"),
-	userId: text("user_id").notNull().references(() => users.id)
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" })
 });
 
 export const accounts = pgTable("account", {
 	id: text("id").primaryKey(),
 	accountId: text("account_id").notNull(),
 	providerId: text("provider_id").notNull(),
-	userId: text("user_id").notNull().references(() => users.id),
+	userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
 	accessToken: text("access_token"),
 	refreshToken: text("refresh_token"),
 	idToken: text("id_token"),
@@ -101,7 +101,7 @@ export const billingProfiles = pgTable("billing_profiles", {
 
 export const projects = pgTable("project", {
     id: text("id").primaryKey(),
-    userId: text("user_id").notNull().references(() => users.id),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     description: text("description"),
     website: text("website"),
@@ -163,7 +163,7 @@ export const feedbacks = pgTable("feedback", {
     rating: integer("rating"),
     message: text("message").notNull(),
     email: text("email").notNull(),
-    userId: text("user_id").references(() => users.id),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
     isAnonymous: boolean("is_anonymous").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow()
 });
@@ -196,7 +196,7 @@ export const plans = pgTable("plans", {
 
 export const subscriptions = pgTable("subscriptions", {
     id: text("id").primaryKey(),
-    userId: text("user_id").notNull().references(() => users.id),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     planId: text("plan_id").notNull().references(() => plans.id),
     status: text("status").notNull(),
     paystackCustomerCode: text("paystack_customer_code"),
@@ -225,8 +225,8 @@ export const walletAccounts = pgTable("wallet_accounts", {
 
 export const walletTransactions = pgTable("wallet_transactions", {
     id: text("id").primaryKey(),
-    walletId: text("wallet_id").notNull().references(() => walletAccounts.id),
-    userId: text("user_id").notNull().references(() => users.id),
+    walletId: text("wallet_id").notNull().references(() => walletAccounts.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     type: text("type").notNull(),
     amount: integer("amount").notNull(),
     balanceBefore: integer("balance_before").notNull(),
@@ -245,7 +245,7 @@ export const walletTransactions = pgTable("wallet_transactions", {
 
 export const usage = pgTable("usage", {
     id: text("id").primaryKey(),
-    userId: text("user_id").notNull().references(() => users.id),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     periodStart: timestamp("period_start").notNull(),
     periodEnd: timestamp("period_end").notNull(),
     logsCount: integer("logs_count").notNull().default(0),
@@ -257,8 +257,8 @@ export const usage = pgTable("usage", {
 
 export const paygUsage = pgTable("payg_usage", {
     id: text("id").primaryKey(),
-    userId: text("user_id").notNull().references(() => users.id),
-    subscriptionId: text("subscription_id").notNull().references(() => subscriptions.id),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    subscriptionId: text("subscription_id").notNull().references(() => subscriptions.id, { onDelete: "cascade" }),
     periodStart: timestamp("period_start").notNull(),
     periodEnd: timestamp("period_end").notNull(),
     includedLogs: integer("included_logs").notNull(),
@@ -275,7 +275,7 @@ export const paygUsage = pgTable("payg_usage", {
 
 export const billingEvents = pgTable("billing_events", {
     id: text("id").primaryKey(),
-    userId: text("user_id").references(() => users.id),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
     eventType: text("event_type").notNull(),
     provider: text("provider").notNull(),
     providerEventId: text("provider_event_id").notNull().unique(),

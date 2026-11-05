@@ -37,7 +37,6 @@ export default function Home() {
       <TheProblem />
       <ProcessPipeline />
       <WhyLogged />
-      <InterestingFacts />
       <Comparison />
       <QuickDemo />
       <HowItWorks />

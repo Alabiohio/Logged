@@ -1,9 +1,6 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { projects } from "@/db/schema";
-import { eq } from "drizzle-orm";
 
 // DELETE /api/user/delete — permanently delete the current user's account
 export async function DELETE() {
@@ -17,10 +14,7 @@ export async function DELETE() {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
-        // Delete all projects owned by the user (cascades to api_keys and logs)
-        await db.delete(projects).where(eq(projects.userId, session.user.id));
-
-        // Delete user via Better Auth
+        // Database foreign keys cascade this delete to the user's dependent records.
         await auth.api.deleteUser({
             body: {},
             headers: reqHeaders,
