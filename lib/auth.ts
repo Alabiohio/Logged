@@ -11,6 +11,9 @@ import { sendWelcomeEmail } from "./email";
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 export const auth = betterAuth({
+    account: {
+        storeStateStrategy: "cookie",
+    },
     database: drizzleAdapter(authDb, {
         provider: "pg",
         schema: {
