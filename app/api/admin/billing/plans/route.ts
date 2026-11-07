@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { plans, settings } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { getPaystackPlanCode, getPaystackPlanCodeEnvName } from "@/lib/billing/paystack-plan-code";
 
 const PLAN_INTERVALS = new Set(["daily", "weekly", "monthly", "quarterly", "biannually", "annually"]);
 
@@ -15,7 +16,6 @@ type PlanInput = {
   includedLogs: number;
   projectLimit: number;
   retentionDays: number;
-  paystackPlanCode: string | null;
   isActive: boolean;
   sortOrder: number;
   paygEnabled: boolean;
@@ -39,7 +39,6 @@ function parsePlanInput(body: unknown, allowId = false): PlanInput | string {
     "includedLogs",
     "projectLimit",
     "retentionDays",
-    "paystackPlanCode",
     "isActive",
     "sortOrder",
     "paygEnabled",
@@ -87,7 +86,6 @@ function parsePlanInput(body: unknown, allowId = false): PlanInput | string {
   const interval = values.interval;
   const isActive = values.isActive;
   const paygEnabled = values.paygEnabled;
-  const paystackPlanCode = values.paystackPlanCode;
   if (typeof currency !== "string" || !/^[A-Za-z]{3}$/.test(currency)) {
     return "Currency must be a three-letter ISO currency code.";
   }
@@ -112,14 +110,6 @@ function parsePlanInput(body: unknown, allowId = false): PlanInput | string {
   if (typeof isActive !== "boolean" || typeof paygEnabled !== "boolean") {
     return "isActive and paygEnabled must be boolean values.";
   }
-  if (
-    paystackPlanCode !== undefined &&
-    paystackPlanCode !== null &&
-    (typeof paystackPlanCode !== "string" || paystackPlanCode.trim().length > 128)
-  ) {
-    return "Paystack plan code must be 128 characters or fewer.";
-  }
-
   return {
     displayName: displayName.trim(),
     description: typeof description === "string" ? description.trim() || null : null,
@@ -129,8 +119,6 @@ function parsePlanInput(body: unknown, allowId = false): PlanInput | string {
     includedLogs,
     projectLimit,
     retentionDays,
-    paystackPlanCode:
-      typeof paystackPlanCode === "string" ? paystackPlanCode.trim() || null : null,
     isActive,
     sortOrder,
     paygEnabled,
@@ -150,16 +138,11 @@ async function validatePlanChanges(
   candidate: typeof plans.$inferSelect,
   replacingPlanId?: string
 ) {
-  const [billingSetting, legacyPlusPlanSetting] = await Promise.all([
+  const [billingSetting] = await Promise.all([
     db
       .select({ value: settings.value })
       .from(settings)
       .where(eq(settings.key, "billing_enabled"))
-      .limit(1),
-    db
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, "paystack_plus_plan_code"))
       .limit(1),
   ]);
   if (billingSetting[0]?.value !== "true") return null;
@@ -172,37 +155,20 @@ async function validatePlanChanges(
   if (activePaidPlans.length === 0) {
     return "Billing is enabled, so at least one active paid plan must have an interval and Paystack plan code.";
   }
-  const legacyPlusPlanCode = legacyPlusPlanSetting[0]?.value.trim();
   if (
     activePaidPlans.some((plan) => {
-      const planCode =
-        plan.paystackPlanCode?.trim() || (plan.name === "plus" ? legacyPlusPlanCode : undefined);
-      return !plan.interval?.trim() || !planCode;
+      return !plan.interval?.trim() || !getPaystackPlanCode(plan.name);
     })
   ) {
+    const missingPlan = activePaidPlans.find(
+      (plan) => !plan.interval?.trim() || !getPaystackPlanCode(plan.name)
+    );
+    if (missingPlan && !getPaystackPlanCode(missingPlan.name)) {
+      return `Set ${getPaystackPlanCodeEnvName(missingPlan.name)} in the deployment environment before saving.`;
+    }
     return "Every active paid plan needs a billing interval and Paystack plan code while billing is enabled.";
   }
   return null;
-}
-
-async function syncLegacyPlusPlanCode(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  planName: string,
-  code: string | null
-) {
-  if (planName !== "plus") return;
-  await tx
-    .insert(settings)
-    .values({
-      id: `setting_${crypto.randomUUID()}`,
-      key: "paystack_plus_plan_code",
-      value: code ?? "",
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: settings.key,
-      set: { value: code ?? "", updatedAt: new Date() },
-    });
 }
 
 export async function GET() {
@@ -212,19 +178,12 @@ export async function GET() {
   }
 
   try {
-    const [rows, legacyPlusPlanSetting] = await Promise.all([
-      db.select().from(plans).orderBy(asc(plans.sortOrder), asc(plans.name)),
-      db
-        .select({ value: settings.value })
-        .from(settings)
-        .where(eq(settings.key, "paystack_plus_plan_code"))
-        .limit(1),
-    ]);
-    const legacyPlusPlanCode = legacyPlusPlanSetting[0]?.value.trim() || null;
+    const rows = await db.select().from(plans).orderBy(asc(plans.sortOrder), asc(plans.name));
     const configuredPlans = rows.map((plan) => ({
       ...plan,
-      paystackPlanCode:
-        plan.paystackPlanCode?.trim() || (plan.name === "plus" ? legacyPlusPlanCode : null),
+      paystackPlanCode: null,
+      paystackPlanCodeConfigured: Boolean(getPaystackPlanCode(plan.name)),
+      paystackPlanCodeEnvName: getPaystackPlanCodeEnvName(plan.name),
     }));
     return NextResponse.json({ plans: configuredPlans });
   } catch (error) {
@@ -265,6 +224,7 @@ export async function POST(request: Request) {
       id,
       name,
       ...parsed,
+      paystackPlanCode: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -273,10 +233,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: readinessError }, { status: 400 });
     }
 
-    await db.transaction(async (tx) => {
-      await tx.insert(plans).values(candidate);
-      await syncLegacyPlusPlanCode(tx, name, parsed.paystackPlanCode);
-    });
+    await db.insert(plans).values(candidate);
 
     const [created] = await db.select().from(plans).where(eq(plans.id, id)).limit(1);
     return NextResponse.json({ plan: created }, { status: 201 });
@@ -319,19 +276,16 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Billing plan not found." }, { status: 404 });
     }
 
-    const candidate = { ...existing, ...parsed, updatedAt: new Date() };
+    const candidate = { ...existing, ...parsed, paystackPlanCode: null, updatedAt: new Date() };
     const readinessError = await validatePlanChanges(candidate, existing.id);
     if (readinessError) {
       return NextResponse.json({ error: readinessError }, { status: 400 });
     }
 
-    await db.transaction(async (tx) => {
-      await tx
-        .update(plans)
-        .set({ ...parsed, updatedAt: new Date() })
-        .where(eq(plans.id, existing.id));
-      await syncLegacyPlusPlanCode(tx, existing.name, parsed.paystackPlanCode);
-    });
+    await db
+      .update(plans)
+      .set({ ...parsed, paystackPlanCode: null, updatedAt: new Date() })
+      .where(eq(plans.id, existing.id));
 
     const [updated] = await db.select().from(plans).where(eq(plans.id, existing.id)).limit(1);
     return NextResponse.json({ plan: updated });

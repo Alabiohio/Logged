@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import {
-    User, Shield, Bell, Globe, Save, AlertCircle, CheckCircle2,
+    User, Shield, Bell, Globe, Save,
     Monitor, Smartphone, Laptop, Tablet, Trash2, LogOut, Link2, Clock,
     Database, TriangleAlert, Key, Copy, Check, CreditCard, MapPin, ChevronRight
 } from "lucide-react";
@@ -15,6 +15,7 @@ import { trackSettingsSaved, trackSessionRevoked } from "@/lib/analytics";
 import { Modal } from "@/components/ui/Modal";
 import { TwoFactorSection } from "@/components/dashboard/TwoFactorSection";
 import { parseUserAgent, formatIpAddress, type ParsedDevice } from "@/lib/device";
+import { SettingsToasts } from "@/components/dashboard/SettingsToasts";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -377,6 +378,13 @@ export default function SettingsPage() {
                 />
             )}
 
+            <SettingsToasts
+                error={error}
+                success={success}
+                setError={setError}
+                setSuccess={setSuccess}
+            />
+
             <div className="space-y-8 px-0.5 py-6 sm:px-0.5 lg:px-8">
                 {/* Header */}
                 <section className="py-6">
@@ -385,20 +393,6 @@ export default function SettingsPage() {
                         Manage your account, security, and preferences.
                     </p>
                 </section>
-
-                {error && (
-                    <div className="flex items-center gap-3 rounded-2xl border border-error/20 bg-error/10 px-4 py-3 text-sm text-error">
-                        <AlertCircle className="h-5 w-5 shrink-0" />
-                        {error}
-                    </div>
-                )}
-
-                {success && (
-                    <div className="flex items-center gap-3 rounded-2xl border border-success/20 bg-success/10 px-4 py-3 text-sm text-success">
-                        <CheckCircle2 className="h-5 w-5 shrink-0" />
-                        {success}
-                    </div>
-                )}
 
                 <div className="hidden lg:block glass rounded-[var(--radius-lg)] p-3 shadow-sm">
                     <nav aria-label="Settings categories" className="flex flex-wrap gap-2">

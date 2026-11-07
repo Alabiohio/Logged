@@ -19,7 +19,8 @@ interface BillingPlan {
   includedLogs: number;
   projectLimit: number;
   retentionDays: number;
-  paystackPlanCode: string | null;
+  paystackPlanCodeConfigured: boolean;
+  paystackPlanCodeEnvName: string;
 }
 
 interface PlanDraft {
@@ -31,7 +32,6 @@ interface PlanDraft {
   includedLogs: string;
   projectLimit: string;
   retentionDays: string;
-  paystackPlanCode: string;
   isActive: boolean;
   sortOrder: string;
   paygEnabled: boolean;
@@ -46,7 +46,6 @@ const emptyDraft: PlanDraft = {
   includedLogs: "",
   projectLimit: "",
   retentionDays: "",
-  paystackPlanCode: "",
   isActive: false,
   sortOrder: "0",
   paygEnabled: false,
@@ -65,7 +64,6 @@ function toDraft(plan: BillingPlan): PlanDraft {
     includedLogs: plan.includedLogs.toString(),
     projectLimit: plan.projectLimit.toString(),
     retentionDays: plan.retentionDays.toString(),
-    paystackPlanCode: plan.paystackPlanCode ?? "",
     isActive: plan.isActive,
     sortOrder: plan.sortOrder.toString(),
     paygEnabled: plan.paygEnabled,
@@ -168,7 +166,6 @@ export default function AdminPlanControl() {
       includedLogs: Number(draft.includedLogs),
       projectLimit: Number(draft.projectLimit),
       retentionDays: Number(draft.retentionDays),
-      paystackPlanCode: draft.paystackPlanCode.trim() || null,
       sortOrder: Number(draft.sortOrder),
     };
 
@@ -208,7 +205,7 @@ export default function AdminPlanControl() {
         <div>
           <h2 className="text-lg font-black tracking-tight text-text">Plan configuration</h2>
           <p className="text-xs text-text-secondary">
-            Configure plan offers and their availability. Prices use the currency&apos;s smallest unit.
+            Configure plan offers and their availability. Prices use the currency&apos;s smallest unit. Paystack plan codes are configured per environment as <code>PAYSTACK_PLAN_CODE_&lt;PLAN_NAME&gt;</code>.
           </p>
         </div>
         <button
@@ -271,7 +268,8 @@ export default function AdminPlanControl() {
             </p>
             {plan.description && <p className="mt-2 text-xs text-text-muted">{plan.description}</p>}
             <p className="mt-2 text-[11px] text-text-muted">
-              Order {plan.sortOrder} · Paystack code {plan.paystackPlanCode ? "configured" : "not configured"}
+              Order {plan.sortOrder}
+              {plan.price > 0 && ` · Paystack code ${plan.paystackPlanCodeConfigured ? "configured" : `set ${plan.paystackPlanCodeEnvName}`}`}
             </p>
           </article>
         ))}
@@ -329,10 +327,6 @@ export default function AdminPlanControl() {
             <label className="space-y-1.5 text-xs font-semibold text-text-secondary sm:col-span-2 lg:col-span-3">
               Description
               <textarea maxLength={1000} rows={2} value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} className={inputClassName} />
-            </label>
-            <label className="space-y-1.5 text-xs font-semibold text-text-secondary sm:col-span-2 lg:col-span-3">
-              Paystack plan code
-              <input maxLength={128} value={draft.paystackPlanCode} onChange={(event) => updateDraft("paystackPlanCode", event.target.value)} placeholder="Configure the plan in Paystack first" className={inputClassName} />
             </label>
           </div>
           <div className="flex flex-wrap gap-5">

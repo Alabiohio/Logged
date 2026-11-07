@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { plans, settings, walletAccounts } from "@/db/schema";
 import { eq, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { getPaystackPlanCode, getPaystackPlanCodeEnvName } from "@/lib/billing/paystack-plan-code";
 
 const EDITABLE_SETTINGS = new Set([
   "billingEnabled",
@@ -127,19 +128,20 @@ async function validateBillingReady(settingsByKey: Map<string, string>) {
       name: plans.name,
       price: plans.price,
       interval: plans.interval,
-      paystackPlanCode: plans.paystackPlanCode,
     })
     .from(plans)
     .where(eq(plans.isActive, true));
-  const legacyPlusPlanCode = settingsByKey.get("paystack_plus_plan_code")?.trim();
-  const configuredPaidPlans = activePaidPlans.filter(
-    (plan) =>
-      plan.price > 0 &&
-      Boolean(plan.paystackPlanCode?.trim() || (plan.name === "plus" && legacyPlusPlanCode)) &&
-      (plan.interval?.trim() ?? "").length > 0
-  );
-  if (configuredPaidPlans.length === 0) {
+  const paidPlans = activePaidPlans.filter((plan) => plan.price > 0);
+  if (paidPlans.length === 0) {
     return "At least one active paid plan needs a billing interval and Paystack plan code.";
+  }
+  for (const plan of paidPlans) {
+    if (!plan.interval?.trim()) {
+      return `The active ${plan.name} plan needs a billing interval.`;
+    }
+    if (!getPaystackPlanCode(plan.name)) {
+      return `Set ${getPaystackPlanCodeEnvName(plan.name)} in the deployment environment.`;
+    }
   }
   return null;
 }

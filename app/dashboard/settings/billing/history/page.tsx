@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, CreditCard, WalletCards } from "lucide-react";
+import { ArrowLeft, CreditCard, WalletCards } from "lucide-react";
+import { SettingsToasts } from "@/components/dashboard/SettingsToasts";
 
 interface BillingHistoryTransaction {
   id: string;
@@ -79,7 +80,9 @@ export default function BillingHistoryPage() {
   };
 
   return (
-    <div className="space-y-8 px-0.5 py-6 sm:px-0.5 lg:px-8">
+    <>
+      <SettingsToasts error={error} setError={setError} />
+      <div className="space-y-8 px-0.5 py-6 sm:px-0.5 lg:px-8">
       <section className="flex flex-col gap-4 border-b border-border/50 pb-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10">
@@ -100,13 +103,6 @@ export default function BillingHistoryPage() {
           Back to billing
         </Link>
       </section>
-
-      {error && (
-        <div className="flex items-center gap-3 rounded-2xl border border-error/20 bg-error/10 px-4 py-3 text-sm text-error">
-          <AlertCircle className="h-5 w-5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
 
       <section className="glass overflow-hidden rounded-[var(--radius-lg)] shadow-sm">
         {loading ? (
@@ -169,6 +165,7 @@ export default function BillingHistoryPage() {
           </button>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }

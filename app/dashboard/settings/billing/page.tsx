@@ -22,6 +22,7 @@ import {
 import { Cardio } from "ldrs/react";
 import "ldrs/react/Cardio.css";
 import Link from "next/link";
+import { SettingsToasts } from "@/components/dashboard/SettingsToasts";
 
 interface PlanInfo {
   id: string;
@@ -560,6 +561,13 @@ export default function BillingPage() {
 
   if (loading) {
     return (
+      <>
+      <SettingsToasts
+        error={error}
+        success={success}
+        setError={setError}
+        setSuccess={setSuccess}
+      />
       <div className="space-y-8 px-0.5 py-6 sm:px-0.5 lg:px-8">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-2xl bg-primary/10 flex items-center justify-center animate-pulse">
@@ -579,6 +587,7 @@ export default function BillingPage() {
           </div>
         </div>
       </div>
+      </>
     );
   }
 
@@ -627,6 +636,13 @@ export default function BillingPage() {
   const isLimitWarning = spendingLimit !== null && estimatedAmount >= spendingLimit * 0.8 && !isLimitReached;
 
   return (
+    <>
+    <SettingsToasts
+      error={error}
+      success={success}
+      setError={setError}
+      setSuccess={setSuccess}
+    />
     <div className="space-y-8 px-0.5 py-6 sm:px-0.5 lg:px-8">
       {/* Header */}
       <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 py-2 border-b border-border/50 pb-6">
@@ -650,21 +666,6 @@ export default function BillingPage() {
           </div>
         </div>
       </section>
-
-      {/* Notifications */}
-      {error && (
-        <div className="flex items-center gap-3 rounded-2xl border border-error/20 bg-error/10 px-4 py-3 text-sm text-error">
-          <AlertCircle className="h-5 w-5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {success && (
-        <div className="flex items-center gap-3 rounded-2xl border border-success/20 bg-success/10 px-4 py-3 text-sm text-success">
-          <CheckCircle2 className="h-5 w-5 shrink-0" />
-          <span>{success}</span>
-        </div>
-      )}
 
       <section className="glass rounded-[var(--radius-lg)] p-5 shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1487,5 +1488,6 @@ export default function BillingPage() {
         </div>
       )}
     </div>
+    </>
   );
 }

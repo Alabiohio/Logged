@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, ArrowLeft, CheckCircle2, CreditCard, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CreditCard, LoaderCircle, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { SettingsToasts } from "@/components/dashboard/SettingsToasts";
 
 type BillingProfileForm = {
   billingType: "individual" | "business";
@@ -188,12 +189,7 @@ export default function BillingDetailsPage() {
         </div>
       </header>
 
-      {error && (
-        <div role="alert" className="flex items-center gap-3 rounded-2xl border border-error/20 bg-error/10 px-4 py-3 text-sm text-error">
-          <AlertCircle className="h-5 w-5 shrink-0" />
-          {error}
-        </div>
-      )}
+      <SettingsToasts error={error} setError={setError} />
 
       <form onSubmit={handleSubmit} className="glass space-y-6 rounded-[var(--radius-lg)] p-5 shadow-sm sm:p-8">
         <fieldset className="space-y-3">

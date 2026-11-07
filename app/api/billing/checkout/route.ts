@@ -5,9 +5,13 @@ import { getBillingEnabled } from "@/lib/billing/config";
 import { getUserSubscription, ensureFreeSub } from "@/lib/billing/subscription";
 import { getPaymentProvider } from "@/lib/billing/providers";
 import { db } from "@/lib/db";
-import { subscriptions, plans, settings } from "@/db/schema";
+import { subscriptions, plans } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { billingProfileUrl, getBillingProfile, isBillingProfileComplete } from "@/lib/billing/profile";
+import {
+  getPaystackPlanCode,
+  getPaystackPlanCodeEnvName,
+} from "@/lib/billing/paystack-plan-code";
 
 export async function POST(request: Request) {
   const session = await auth.api.getSession({
@@ -81,15 +85,10 @@ export async function POST(request: Request) {
     if (!selectedPlan.interval?.trim()) {
       return NextResponse.json({ error: "The selected plan has no billing interval configured." }, { status: 409 });
     }
-    const [legacyPlanCodeSetting] = selectedPlan.name === "plus"
-      ? await db.select({ value: settings.value }).from(settings)
-          .where(eq(settings.key, "paystack_plus_plan_code")).limit(1)
-      : [];
-    const resolvedPlanCode =
-      selectedPlan.paystackPlanCode?.trim() || legacyPlanCodeSetting?.value.trim();
+    const resolvedPlanCode = getPaystackPlanCode(selectedPlan.name);
     if (!resolvedPlanCode) {
       return NextResponse.json(
-        { error: "The selected plan is missing its Paystack plan code." },
+        { error: `The selected plan is not configured. Set ${getPaystackPlanCodeEnvName(selectedPlan.name)} in the server environment.` },
         { status: 409 }
       );
     }

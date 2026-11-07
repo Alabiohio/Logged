@@ -286,6 +286,15 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 
 `DATABASE_URL` is used by Neon and Drizzle. `APP_URL` is used for server-generated links, while `NEXT_PUBLIC_APP_URL` is used by the Next.js metadata and client-visible configuration.
 
+For Paystack, configure each plan's code in the server environment using its internal plan name:
+
+```dotenv
+PAYSTACK_SECRET_KEY=...
+PAYSTACK_PLAN_CODE_PLUS=...
+```
+
+The plan code is read only from the server environment, so configure separate values for local development, preview, and production. For another plan named `team_yearly`, use `PAYSTACK_PLAN_CODE_TEAM_YEARLY`. Do not prefix these variables with `NEXT_PUBLIC_`.
+
 #### Optional authentication providers
 
 Leave these unset to use email/password authentication only:
@@ -696,6 +705,15 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
 `DATABASE_URL` is used by Neon and Drizzle. `APP_URL` is used for server-generated links, while `NEXT_PUBLIC_APP_URL` is used by the Next.js metadata and client-visible configuration.
+
+For Paystack, configure each plan's code in the server environment using its internal plan name:
+
+```dotenv
+PAYSTACK_SECRET_KEY=...
+PAYSTACK_PLAN_CODE_PLUS=...
+```
+
+The plan code is read only from the server environment, so configure separate values for local development, preview, and production. For another plan named `team_yearly`, use `PAYSTACK_PLAN_CODE_TEAM_YEARLY`. Do not prefix these variables with `NEXT_PUBLIC_`.
 
 #### Optional authentication providers
 
