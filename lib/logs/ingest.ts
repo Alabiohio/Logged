@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { logs, usage, walletAccounts, walletTransactions } from "@/db/schema";
+import { logs, usage, walletAccounts, walletTransactions, users } from "@/db/schema";
 import crypto from "crypto";
 import type { NormalizedLog } from "./normalize";
 import { getCurrentPeriod } from "@/lib/billing/usage";
@@ -22,9 +22,10 @@ function generateLogId(): string {
 export async function ingestLog(normalized: NormalizedLog, userId?: string): Promise<string> {
     const id = generateLogId();
 
-    await db.transaction(async (tx) => {
-        await insertLogsAndUsage(tx, [{ id, ...normalized }], userId);
+    const paygDebits = await db.transaction(async (tx) => {
+        return insertLogsAndUsage(tx, [{ id, ...normalized }], userId);
     });
+    await sendPaygDebitEmails(userId, paygDebits);
 
     return id;
 }
@@ -39,20 +40,69 @@ export async function ingestBatch(normalizedLogs: NormalizedLog[], userId?: stri
         ...normalized,
     }));
 
-    await db.transaction(async (tx) => {
-        await insertLogsAndUsage(tx, records, userId);
+    const paygDebits = await db.transaction(async (tx) => {
+        return insertLogsAndUsage(tx, records, userId);
     });
+    await sendPaygDebitEmails(userId, paygDebits);
 
     return records.map((r) => r.id);
+}
+
+type PaygDebitNotice = {
+    idempotencyKey: string;
+    amount: number;
+    balanceAfter: number;
+    currency: string;
+};
+
+async function sendPaygDebitEmails(userId: string | undefined, debits: PaygDebitNotice[]) {
+    if (!userId || debits.length === 0) return;
+
+    let user: { email: string; name: string } | undefined;
+    try {
+        [user] = await db
+            .select({ email: users.email, name: users.name })
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1);
+    } catch (error) {
+        console.error(`Failed to load user ${userId} for PAYG usage payment emails:`, error);
+        return;
+    }
+    if (!user) {
+        console.error(`Unable to send PAYG usage payment emails: user ${userId} was not found.`);
+        return;
+    }
+
+    try {
+        const { sendPaygUsagePaymentEmail } = await import("@/lib/email");
+        for (const debit of debits) {
+            try {
+                await sendPaygUsagePaymentEmail({
+                    to: user.email,
+                    userName: user.name || "there",
+                    amount: Math.abs(debit.amount),
+                    currency: debit.currency,
+                    balanceAfter: debit.balanceAfter,
+                    idempotencyKey: `payg-usage-email-${debit.idempotencyKey}`,
+                });
+            } catch (error) {
+                console.error(`Failed to send PAYG usage payment email for ${debit.idempotencyKey}:`, error);
+            }
+        }
+    } catch (error) {
+        console.error(`Unable to load email service for PAYG usage notifications for user ${userId}:`, error);
+    }
 }
 
 async function insertLogsAndUsage(
     tx: TransactionClient,
     records: Array<{ id: string } & NormalizedLog>,
     userId?: string
-) {
+): Promise<PaygDebitNotice[]> {
     await tx.insert(logs).values(records);
-    if (!userId || records.length === 0) return;
+    if (!userId || records.length === 0) return [];
+    const paygDebits: PaygDebitNotice[] = [];
 
     const { periodStart, periodEnd } = getCurrentPeriod();
     const [limits, billingEnabled, config] = await Promise.all([
@@ -99,7 +149,7 @@ async function insertLogsAndUsage(
             .returning();
         if (!updated[0]) throw new Error("PAYG wallet balance is insufficient");
 
-        await tx.insert(walletTransactions).values({
+        const [debit] = await tx.insert(walletTransactions).values({
             id: uuidv4(),
             walletId: wallet[0].id,
             userId,
@@ -114,7 +164,13 @@ async function insertLogsAndUsage(
             idempotencyKey,
             metadata: JSON.stringify({ periodStart: periodStart.toISOString() }),
             createdAt: new Date(),
+        }).returning({
+            idempotencyKey: walletTransactions.idempotencyKey,
+            amount: walletTransactions.amount,
+            balanceAfter: walletTransactions.balanceAfter,
+            currency: walletTransactions.currency,
         });
+        if (debit) paygDebits.push(debit);
     }
 
     await tx
@@ -135,4 +191,5 @@ async function insertLogsAndUsage(
                 updatedAt: new Date(),
             },
         });
+    return paygDebits;
 }

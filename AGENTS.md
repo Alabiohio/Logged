@@ -17,4 +17,7 @@ DONT RUN GET GIT DIFF
 DONT RUN GET GIT DIFF
 DONT RUN GET GIT DIFF
 DONT RUN GET GIT DIFF
+
+Do not run build
+Do not run build
 <!-- END:nextjs-agent-rules -->

@@ -23,6 +23,7 @@ export interface PaystackTransaction {
     customer_code: string;
     email: string;
   };
+  subscription_code?: string;
   authorization?: {
     authorization_code: string;
     card_type: string;

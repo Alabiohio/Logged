@@ -4,6 +4,13 @@ export interface PaystackResponse<T = unknown> {
   status: boolean;
   message: string;
   data: T;
+  meta?: {
+    total?: number;
+    skipped?: number;
+    perPage?: number;
+    page?: number;
+    pageCount?: number;
+  };
 }
 
 export class PaystackError extends Error {

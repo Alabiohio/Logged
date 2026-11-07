@@ -5,7 +5,9 @@ import { setSubscriptionPlan, expireSubscription } from "@/lib/billing/subscript
 import { syncUserProjectLimits } from "@/lib/billing/entitlements";
 import { getPaymentProvider } from "@/lib/billing/providers";
 import { creditWalletDeposit } from "@/lib/billing/wallet";
+import { sendPaygDepositEmail, sendSubscriptionPaymentEmail } from "@/lib/email";
 import { getBillingPeriodEnd } from "@/lib/billing/config";
+import { getPaystackPlanCode } from "@/lib/billing/paystack-plan-code";
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import crypto from "crypto";
@@ -108,12 +110,33 @@ export async function POST(request: NextRequest) {
               : typeof rawAmount === "number" ? Math.floor(rawAmount / 100) : 0;
 
             if (amount > 0 && providerReference) {
-              await creditWalletDeposit({
+              const walletTransaction = await creditWalletDeposit({
                 userId,
                 amount,
                 providerReference,
                 idempotencyKey: `deposit:${provider.name}:${providerReference}`,
               });
+              try {
+                const [user] = await db
+                  .select({ email: users.email, name: users.name })
+                  .from(users)
+                  .where(eq(users.id, userId))
+                  .limit(1);
+                if (user) {
+                  await sendPaygDepositEmail({
+                    to: user.email,
+                    userName: user.name || "there",
+                    amount,
+                    currency: walletTransaction.currency,
+                    balanceAfter: walletTransaction.balanceAfter,
+                    idempotencyKey: `payg-deposit-email-${providerReference}`,
+                  });
+                } else {
+                  console.error(`Unable to send PAYG deposit email: user ${userId} was not found.`);
+                }
+              } catch (error) {
+                console.error(`Failed to send PAYG deposit email for ${providerReference}:`, error);
+              }
             }
             break;
           }
@@ -125,11 +148,53 @@ export async function POST(request: NextRequest) {
             const interval = typeof parsedEvent.metadata.interval === "string"
               ? parsedEvent.metadata.interval
               : undefined;
-            await applyPlanPayment(userId, parsedEvent.metadata.planId, interval, {
+            const applied = await applyPlanPayment(userId, parsedEvent.metadata.planId, interval, {
               customerCode: parsedEvent.customerCode,
               subscriptionCode: parsedEvent.subscriptionCode,
               planCode: parsedEvent.planCode,
             });
+            const reference = (parsedEvent.raw as { data?: { reference?: string } })?.data?.reference;
+            if (applied && reference) {
+              try {
+                const [user] = await db
+                  .select({ email: users.email, name: users.name })
+                  .from(users)
+                  .where(eq(users.id, userId))
+                  .limit(1);
+                const [paidPlan] = await db
+                  .select({
+                    displayName: plans.displayName,
+                    price: plans.price,
+                    currency: plans.currency,
+                    interval: plans.interval,
+                  })
+                  .from(plans)
+                  .where(eq(plans.id, parsedEvent.metadata.planId))
+                  .limit(1);
+                if (user && paidPlan) {
+                  await sendSubscriptionPaymentEmail({
+                    to: user.email,
+                    userName: user.name || "there",
+                    planName: paidPlan.displayName,
+                    amount: typeof parsedEvent.metadata.planPrice === "number"
+                      ? parsedEvent.metadata.planPrice
+                      : paidPlan.price,
+                    currency: typeof parsedEvent.metadata.currency === "string"
+                      ? parsedEvent.metadata.currency
+                      : paidPlan.currency,
+                    interval: typeof parsedEvent.metadata.interval === "string"
+                      ? parsedEvent.metadata.interval
+                      : paidPlan.interval ?? undefined,
+                    transactionReference: reference,
+                    idempotencyKey: `subscription-payment-email-${reference}`,
+                  });
+                } else {
+                  console.error(`Unable to send subscription payment email for ${reference}: user or plan was not found.`);
+                }
+              } catch (error) {
+                console.error(`Failed to send subscription payment email for ${reference}:`, error);
+              }
+            }
           } else {
             console.info(`Ignoring Paystack charge.success without plan metadata: ${providerEventId}`);
           }
@@ -141,7 +206,35 @@ export async function POST(request: NextRequest) {
             parsedEvent.metadata?.userId !== userId ||
             typeof parsedEvent.metadata.planId !== "string"
           ) {
-            console.info(`Ignoring Paystack subscription.create without plan metadata: ${providerEventId}`);
+            if (parsedEvent.subscriptionCode && parsedEvent.customerCode) {
+              const [currentSubscription] = await db
+                .select({
+                  id: subscriptions.id,
+                  planName: plans.name,
+                  paystackCustomerCode: subscriptions.paystackCustomerCode,
+                })
+                .from(subscriptions)
+                .innerJoin(plans, eq(subscriptions.planId, plans.id))
+                .where(eq(subscriptions.userId, userId))
+                .limit(1);
+
+              const expectedPlanCode = currentSubscription
+                ? getPaystackPlanCode(currentSubscription.planName)
+                : null;
+
+              if (
+                currentSubscription?.paystackCustomerCode === parsedEvent.customerCode &&
+                expectedPlanCode === parsedEvent.planCode
+              ) {
+                await db
+                  .update(subscriptions)
+                  .set({ paystackSubscriptionCode: parsedEvent.subscriptionCode, updatedAt: new Date() })
+                  .where(eq(subscriptions.id, currentSubscription.id));
+                break;
+              }
+            }
+
+            console.info(`Ignoring Paystack subscription.create without matching plan metadata: ${providerEventId}`);
             break;
           }
 

@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
-import { and, eq, gt, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, isNotNull, lte } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { plans, subscriptions, users } from "@/db/schema";
-import { sendSubscriptionEndingNoticeEmail } from "@/lib/email";
+import {
+    sendSubscriptionEndedNoticeEmail,
+    sendSubscriptionEndingNoticeEmail,
+} from "@/lib/email";
 import { expireSubscription } from "@/lib/billing/subscription";
 import { syncUserProjectLimits } from "@/lib/billing/entitlements";
 
@@ -40,6 +43,56 @@ export async function GET(request: Request) {
             }
         }
 
+        const subscriptionsJustEnded = await db
+            .select({
+                id: subscriptions.id,
+                email: users.email,
+                name: users.name,
+                currentPeriodEnd: subscriptions.currentPeriodEnd,
+            })
+            .from(subscriptions)
+            .innerJoin(users, eq(subscriptions.userId, users.id))
+            .where(and(
+                eq(subscriptions.status, "expired"),
+                isNotNull(subscriptions.paystackCustomerCode),
+                isNull(subscriptions.subscriptionEndedNoticeSentAt),
+                lte(subscriptions.currentPeriodEnd, now),
+            ));
+
+        const endedResults = { total: subscriptionsJustEnded.length, sent: 0, failed: 0 };
+        for (const subscription of subscriptionsJustEnded) {
+            const periodEnd = subscription.currentPeriodEnd;
+            if (!periodEnd) continue;
+
+            try {
+                const idempotencyKey = `subscription-ended-${subscription.id}-${periodEnd.toISOString().replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+                await sendSubscriptionEndedNoticeEmail({
+                    to: subscription.email,
+                    userName: subscription.name || "there",
+                    periodEnd,
+                    idempotencyKey,
+                });
+
+                const updated = await db
+                    .update(subscriptions)
+                    .set({ subscriptionEndedNoticeSentAt: new Date(), updatedAt: new Date() })
+                    .where(and(
+                        eq(subscriptions.id, subscription.id),
+                        eq(subscriptions.status, "expired"),
+                        eq(subscriptions.currentPeriodEnd, periodEnd),
+                        isNull(subscriptions.subscriptionEndedNoticeSentAt),
+                    ))
+                    .returning({ id: subscriptions.id });
+
+                if (updated.length > 0) {
+                    endedResults.sent++;
+                }
+            } catch (error) {
+                endedResults.failed++;
+                console.error(`Failed to send subscription ended notice for ${subscription.id}:`, error);
+            }
+        }
+
         const subscriptionsEndingSoon = await db
             .select({
                 id: subscriptions.id,
@@ -60,7 +113,7 @@ export async function GET(request: Request) {
                 lte(subscriptions.currentPeriodEnd, noticeWindowEnd),
             ));
 
-        const results = { total: subscriptionsEndingSoon.length, sent: 0, failed: 0 };
+        const results = { total: subscriptionsEndingSoon.length, sent: 0, failed: endedResults.failed };
 
         for (const subscription of subscriptionsEndingSoon) {
             const periodEnd = subscription.currentPeriodEnd;
@@ -96,7 +149,12 @@ export async function GET(request: Request) {
         }
 
         return NextResponse.json(
-            { success: results.failed === 0, ...results, timestamp: now.toISOString() },
+            {
+                success: results.failed === 0,
+                ...results,
+                ended: endedResults,
+                timestamp: now.toISOString(),
+            },
             { status: results.failed === 0 ? 200 : 500 },
         );
     } catch (error) {

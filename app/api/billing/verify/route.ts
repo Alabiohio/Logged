@@ -9,6 +9,7 @@ import { syncUserProjectLimits } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
 import { plans } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { sendPaygDepositEmail, sendSubscriptionPaymentEmail } from "@/lib/email";
 
 export async function GET(request: NextRequest) {
   const session = await auth.api.getSession({
@@ -44,12 +45,24 @@ export async function GET(request: NextRequest) {
           return NextResponse.json({ error: "Invalid wallet deposit amount" }, { status: 400 });
         }
 
-        await creditWalletDeposit({
+        const walletTransaction = await creditWalletDeposit({
           userId: session.user.id,
           amount,
           providerReference: tx.reference,
           idempotencyKey: `deposit:paystack:${tx.reference}`,
         });
+        try {
+          await sendPaygDepositEmail({
+            to: session.user.email,
+            userName: session.user.name || "there",
+            amount,
+            currency: walletTransaction.currency,
+            balanceAfter: walletTransaction.balanceAfter,
+            idempotencyKey: `payg-deposit-email-${tx.reference}`,
+          });
+        } catch (error) {
+          console.error(`Failed to send PAYG deposit email for ${tx.reference}:`, error);
+        }
 
         return NextResponse.json({
           success: true,
@@ -90,11 +103,26 @@ export async function GET(request: NextRequest) {
       const periodStart = new Date();
       await setSubscriptionPlan(session.user.id, selectedPlan.id, {
         customerCode: tx.customer?.customer_code,
+        subscriptionCode: tx.subscription_code,
         planCode: tx.plan_object?.plan_code,
         periodStart,
         periodEnd: getBillingPeriodEnd(periodStart, interval),
       });
       await syncUserProjectLimits(session.user.id, { restoreWithinPlanLimit: true });
+      try {
+        await sendSubscriptionPaymentEmail({
+          to: session.user.email,
+          userName: session.user.name || "there",
+          planName: selectedPlan.displayName,
+          amount: selectedPlan.price,
+          currency: selectedPlan.currency,
+          interval: selectedPlan.interval ?? undefined,
+          transactionReference: tx.reference,
+          idempotencyKey: `subscription-payment-email-${tx.reference}`,
+        });
+      } catch (error) {
+        console.error(`Failed to send subscription payment email for ${tx.reference}:`, error);
+      }
 
       return NextResponse.json({
         success: true,

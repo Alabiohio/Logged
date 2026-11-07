@@ -64,6 +64,13 @@
       "when": 1794000000000,
       "tag": "0009_subscription_end_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794056400000,
+      "tag": "0010_subscription_ended_notice",
+      "breakpoints": true
     }
   ]
 }

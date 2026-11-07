@@ -7,6 +7,7 @@ import { getBillingProfile, isBillingProfileComplete } from "./profile";
 import { toCurrencyMinorUnits } from "./config";
 import { eq, and } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
+import { sendPaygUsagePaymentEmail } from "@/lib/email";
 
 export async function settlePaygForUser(userId: string) {
   const subWithPlan = await getUserSubscription(userId);
@@ -95,6 +96,18 @@ export async function settlePaygForUser(userId: string) {
       })
       .where(eq(paygUsage.id, paygRecordId))
       .returning();
+
+    try {
+      await sendPaygUsagePaymentEmail({
+        to: billingProfile.email,
+        userName: billingProfile.fullName || "there",
+        amount: accrual.estimatedAmount,
+        currency: accrual.currency,
+        idempotencyKey: `payg-usage-email-${chargeRes.reference}`,
+      });
+    } catch (error) {
+      console.error(`Failed to send PAYG settlement email for ${chargeRes.reference}:`, error);
+    }
 
     return { status: "charged", paygUsage: updated[0], reference: chargeRes.reference };
   } catch (error) {

@@ -95,6 +95,7 @@ export async function setSubscriptionPlan(
   const updateData: Partial<typeof subscriptions.$inferInsert> = {
     planId,
     status: "active",
+    cancelAtPeriodEnd: false,
     updatedAt: new Date(),
   };
 
@@ -104,6 +105,7 @@ export async function setSubscriptionPlan(
       existing.currentPeriodEnd?.getTime() !== paystackData.periodEnd.getTime())
   ) {
     updateData.endNoticeSentAt = null;
+    updateData.subscriptionEndedNoticeSentAt = null;
   }
 
   if (paystackData?.customerCode !== undefined) {

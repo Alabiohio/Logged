@@ -1,0 +1,82 @@
+ html: `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Your Logged subscription is active</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f5f7;">
+        <tr>
+            <td align="center" style="padding:40px 16px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;">
+                    <tr>
+                        <td style="padding:0 0 18px 4px;">
+                            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                                <tr>
+                                    <td valign="middle" style="padding-right:9px;">
+                                        <img src="https://logged.oheo.site/logo/logo.png" width="32" height="32" alt="Logged" style="display:block;width:32px;height:32px;border:0;border-radius:8px;">
+                                    </td>
+                                    <td valign="middle" style="font-size:22px;line-height:28px;font-weight:800;letter-spacing:-0.5px;color:#424A55;">Logged</td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="background-color:#ffffff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;">
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                                <tr>
+                                    <td style="padding:32px 32px 24px;border-bottom:1px solid #eef0f2;">
+                                        <p style="margin:0 0 10px;font-size:12px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#16803c;">Payment confirmed</p>
+                                        <h1 style="margin:0 0 12px;font-size:26px;line-height:34px;font-weight:800;letter-spacing:-0.5px;color:#111827;">Your subscription is active</h1>
+                                        <p style="margin:0;font-size:15px;line-height:24px;color:#4b5563;">Hi ${safeUserName}, thank you for subscribing to Logged. Your payment was successful and your plan is ready to use.</p>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:24px 32px 30px;">
+                                        <h2 style="margin:0 0 14px;font-size:15px;line-height:22px;font-weight:700;color:#111827;">Payment summary</h2>
+                                        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:10px;">
+                                            <tr>
+                                                <td style="padding:13px 15px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#6b7280;">Plan</td>
+                                                <td align="right" style="padding:13px 15px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:700;color:#111827;">${safePlanName}</td>
+                                            </tr>
+                                            ${safeInterval ? `
+                                            <tr>
+                                                <td style="padding:13px 15px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#6b7280;">Billing interval</td>
+                                                <td align="right" style="padding:13px 15px;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600;color:#111827;">${safeInterval}</td>
+                                            </tr>` : ""}
+                                            <tr>
+                                                <td style="padding:13px 15px;${safeReference ? "border-bottom:1px solid #e5e7eb;" : ""}font-size:13px;color:#6b7280;">Amount paid</td>
+                                                <td align="right" style="padding:13px 15px;${safeReference ? "border-bottom:1px solid #e5e7eb;" : ""}font-size:14px;font-weight:800;color:#111827;">${safeAmount}</td>
+                                            </tr>
+                                            ${safeReference ? `
+                                            <tr>
+                                                <td style="padding:13px 15px;font-size:13px;color:#6b7280;">Payment reference</td>
+                                                <td align="right" style="padding:13px 15px;font-size:12px;font-weight:600;color:#111827;word-break:break-all;">${safeReference}</td>
+                                            </tr>` : ""}
+                                        </table>
+                                        <p style="margin:20px 0 0;font-size:13px;line-height:21px;color:#4b5563;">You can review your subscription and billing details at any time from your account.</p>
+                                        <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 0;">
+                                            <tr>
+                                                <td align="center" bgcolor="#424A55" style="border-radius:8px;">
+                                                    <a href="${billingUrl}" style="display:inline-block;padding:13px 20px;font-size:14px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:8px;">Manage billing</a>
+                                                </td>
+                                            </tr>
+                                        </table>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding:18px 4px 0;font-size:12px;line-height:19px;color:#6b7280;">
+                            This is an automated payment confirmation from Logged. If you have questions about this charge, please contact our support team.
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>`,

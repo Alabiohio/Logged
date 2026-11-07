@@ -7,6 +7,12 @@ import {
   getUserSubscription,
 } from "@/lib/billing/subscription";
 import { getPaymentProvider } from "@/lib/billing/providers";
+import { getPaystackPlanCode } from "@/lib/billing/paystack-plan-code";
+import { findPaystackSubscription } from "@/lib/paystack/subscriptions";
+import { db } from "@/lib/db";
+import { subscriptions } from "@/db/schema";
+import { and, eq, isNull } from "drizzle-orm";
+import { PaystackError } from "@/lib/paystack/client";
 
 export async function PATCH(request: Request) {
   const session = await auth.api.getSession({
@@ -49,20 +55,48 @@ export async function PATCH(request: Request) {
     }
 
     const subscription = subWithPlan.subscription;
+    let paystackSubscriptionCode = subscription.paystackSubscriptionCode;
+
+    if (!paystackSubscriptionCode) {
+      const customerCode = subscription.paystackCustomerCode;
+      const planCode = getPaystackPlanCode(subWithPlan.plan.name);
+      if (!customerCode || !planCode) {
+        return NextResponse.json(
+          { error: "Paystack subscription details are missing. Please contact support." },
+          { status: 409 }
+        );
+      }
+
+      const providerSubscription = await findPaystackSubscription(
+        customerCode,
+        planCode,
+        subscription.currentPeriodEnd,
+      );
+      if (!providerSubscription) {
+        return NextResponse.json(
+          { error: "Could not uniquely identify your Paystack subscription. Please contact support." },
+          { status: 409 }
+        );
+      }
+
+      paystackSubscriptionCode = providerSubscription.subscription_code;
+      await db
+        .update(subscriptions)
+        .set({ paystackSubscriptionCode, updatedAt: new Date() })
+        .where(and(
+          eq(subscriptions.id, subscription.id),
+          isNull(subscriptions.paystackSubscriptionCode),
+        ));
+    }
 
     if (!body.enabled) {
-      if (subscription.paystackSubscriptionCode) {
-        const provider = await getPaymentProvider();
-        const disabled = await provider.setSubscriptionAutoRenew(
-          subscription.paystackSubscriptionCode,
-          false
+      const provider = await getPaymentProvider();
+      const disabled = await provider.setSubscriptionAutoRenew(paystackSubscriptionCode, false);
+      if (!disabled) {
+        return NextResponse.json(
+          { error: `${provider.name} could not turn off auto-renew. Please try again.` },
+          { status: 502 }
         );
-        if (!disabled) {
-          return NextResponse.json(
-            { error: `${provider.name} could not turn off auto-renew. Please try again.` },
-            { status: 502 }
-          );
-        }
       }
 
       const updated = await disableSubscriptionAutoRenew(userId);
@@ -84,15 +118,8 @@ export async function PATCH(request: Request) {
       );
     }
 
-    if (!subscription.paystackSubscriptionCode) {
-      return NextResponse.json(
-        { error: "This subscription cannot be re-enabled online. Please contact support." },
-        { status: 409 }
-      );
-    }
-
     const provider = await getPaymentProvider();
-    const enabled = await provider.setSubscriptionAutoRenew(subscription.paystackSubscriptionCode, true);
+    const enabled = await provider.setSubscriptionAutoRenew(paystackSubscriptionCode, true);
     if (!enabled) {
       return NextResponse.json(
         { error: `${provider.name} could not enable subscription renewal. Please try again.` },
@@ -111,6 +138,18 @@ export async function PATCH(request: Request) {
       currentPeriodEnd: updated.currentPeriodEnd,
     });
   } catch (error) {
+    if (
+      error instanceof PaystackError &&
+      error.rawMessage.toLowerCase().includes("subscription has been cancelled")
+    ) {
+      return NextResponse.json(
+        {
+          error: "This subscription has already been cancelled. You can subscribe again after your current billing period ends.",
+        },
+        { status: 409 }
+      );
+    }
+
     console.error("Error updating subscription auto-renew:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

@@ -16,6 +16,7 @@ import {
   enableSubscription as paystackEnableSubscription,
   getSubscription as paystackGetSubscription,
 } from "@/lib/paystack/subscriptions";
+import { PaystackError } from "@/lib/paystack/client";
 
 export class PaystackPaymentProvider implements PaymentProvider {
   public readonly name = "paystack";
@@ -58,6 +59,19 @@ export class PaystackPaymentProvider implements PaymentProvider {
 
   async setSubscriptionAutoRenew(subscriptionCode: string, enabled: boolean): Promise<boolean> {
     const subscription = await paystackGetSubscription(subscriptionCode);
+    const status = subscription.status.toLowerCase().replace(/_/g, "-");
+
+    if (
+      (enabled && status === "active") ||
+      (!enabled && ["non-renewing", "cancelled", "canceled"].includes(status))
+    ) {
+      return true;
+    }
+
+    if (enabled && ["cancelled", "canceled"].includes(status)) {
+      throw new PaystackError("Subscription has been cancelled, and cannot be reactivated");
+    }
+
     if (!subscription.email_token) {
       throw new Error("Paystack did not return an email token for this subscription.");
     }

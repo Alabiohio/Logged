@@ -30,14 +30,19 @@ export async function POST() {
 
     const provider = await getPaymentProvider();
     const paystackSubCode = subWithPlan.subscription.paystackSubscriptionCode;
-    if (paystackSubCode) {
-      const cancelled = await provider.setSubscriptionAutoRenew(paystackSubCode, false);
-      if (!cancelled) {
-        return NextResponse.json(
-          { error: `The ${provider.name} subscription could not be cancelled. Please try again.` },
-          { status: 502 }
-        );
-      }
+    if (!paystackSubCode) {
+      return NextResponse.json(
+        { error: "Paystack subscription details are missing. Use the auto-renew settings or contact support." },
+        { status: 409 }
+      );
+    }
+
+    const cancelled = await provider.setSubscriptionAutoRenew(paystackSubCode, false);
+    if (!cancelled) {
+      return NextResponse.json(
+        { error: `The ${provider.name} subscription could not be cancelled. Please try again.` },
+        { status: 502 }
+      );
     }
 
     const updated = await dbCancelSubscription(userId);
