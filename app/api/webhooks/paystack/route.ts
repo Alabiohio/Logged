@@ -6,7 +6,7 @@ import { syncUserProjectLimits } from "@/lib/billing/entitlements";
 import { getPaymentProvider } from "@/lib/billing/providers";
 import { creditWalletDeposit } from "@/lib/billing/wallet";
 import { getBillingPeriodEnd } from "@/lib/billing/config";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import crypto from "crypto";
 
@@ -167,8 +167,29 @@ export async function POST(request: NextRequest) {
         }
 
         case "subscription.disable": {
-          await expireSubscription(userId);
-          await syncUserProjectLimits(userId);
+          const now = new Date();
+          const [currentSubscription] = await db
+            .select({
+              id: subscriptions.id,
+              currentPeriodEnd: subscriptions.currentPeriodEnd,
+            })
+            .from(subscriptions)
+            .where(eq(subscriptions.userId, userId))
+            .limit(1);
+
+          if (currentSubscription?.currentPeriodEnd && currentSubscription.currentPeriodEnd > now) {
+            await db
+              .update(subscriptions)
+              .set({ cancelAtPeriodEnd: true, updatedAt: now })
+              .where(and(
+                eq(subscriptions.id, currentSubscription.id),
+                inArray(subscriptions.status, ["active", "past_due"]),
+                gt(subscriptions.currentPeriodEnd, now),
+              ));
+          } else {
+            await expireSubscription(userId);
+            await syncUserProjectLimits(userId);
+          }
           break;
         }
       }

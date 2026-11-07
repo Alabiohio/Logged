@@ -44,6 +44,17 @@ export async function cancelSubscription(
   return res.status;
 }
 
+export async function enableSubscription(
+  subscriptionCode: string,
+  emailToken: string
+): Promise<boolean> {
+  const res = await paystackPost<{ message: string }>("/subscription/enable", {
+    code: subscriptionCode,
+    token: emailToken,
+  });
+  return res.status;
+}
+
 export async function getSubscription(subscriptionCode: string): Promise<PaystackSubscription> {
   const res = await paystackGet<PaystackSubscription>(`/subscription/${subscriptionCode}`);
   return res.data;

@@ -909,3 +909,54 @@ export async function sendWelcomeEmail({
         return { success: false, error };
     }
 }
+
+export async function sendSubscriptionEndingNoticeEmail({
+    to,
+    userName,
+    periodEnd,
+    idempotencyKey,
+}: {
+    to: string;
+    userName: string;
+    periodEnd: Date;
+    idempotencyKey: string;
+}) {
+    const endDate = periodEnd.toLocaleDateString("en-US", {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+    });
+    const safeUserName = userName
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    const billingUrl = `${APP_URL}/dashboard/settings/billing`;
+
+    const result = await resend.emails.send({
+        from: "Logged <logged@info.oheo.site>",
+        to,
+        subject: `Your Logged subscription ends on ${endDate}`,
+        html: `
+            <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:32px 20px;color:#1f2937;">
+                <h1 style="font-size:24px;margin-bottom:16px;">Your subscription is ending soon</h1>
+                <p>Hi ${safeUserName},</p>
+                <p>Your Logged subscription is scheduled to end on <strong>${endDate}</strong>. You’ll keep your current plan until then.</p>
+                <p>If you’d like to keep your subscription, you can review or manage your billing before it ends.</p>
+                <p style="margin:28px 0;">
+                    <a href="${billingUrl}" style="display:inline-block;padding:12px 18px;background:#111827;color:#fff;text-decoration:none;border-radius:7px;font-weight:600;">
+                        Manage billing
+                    </a>
+                </p>
+                <p style="font-size:13px;color:#6b7280;">If you’ve already made changes to your subscription, you can ignore this reminder.</p>
+            </div>
+        `,
+    }, { idempotencyKey });
+
+    if (result.error) {
+        throw new Error(`Resend rejected the subscription ending notice: ${result.error.message}`);
+    }
+
+    return result;
+}

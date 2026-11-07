@@ -399,8 +399,10 @@ export default function BillingPage() {
     setError(null);
     setShowCancelModal(false);
     try {
-      const res = await fetch("/api/billing/cancel", {
-        method: "POST",
+      const res = await fetch("/api/billing/auto-renew", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: false }),
       });
       const json = await res.json();
       if (!res.ok || json.error) {
@@ -411,6 +413,29 @@ export default function BillingPage() {
       }
     } catch {
       setError("Error cancelling subscription");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleEnableAutoRenew = async () => {
+    setActionLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/billing/auto-renew", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: true }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.error) {
+        setError(json.error || "Failed to enable auto-renew");
+      } else {
+        setSuccess("Auto-renew is on. Your subscription will renew at the end of the current billing period.");
+        await fetchBilling();
+      }
+    } catch {
+      setError("Failed to enable auto-renew");
     } finally {
       setActionLoading(false);
     }
@@ -896,17 +921,32 @@ export default function BillingPage() {
                 {isCurrentPlan ? (
                   offer.price > 0 && sub ? (
                     sub.cancelAtPeriodEnd ? (
-                      <div className="rounded-xl bg-warning/10 p-2 text-center text-xs font-medium text-warning">
-                        Cancels at period end{sub.currentPeriodEnd ? ` (${new Date(sub.currentPeriodEnd).toLocaleDateString()})` : ""}
+                      <div className="space-y-3">
+                        <div className="rounded-xl bg-warning/10 p-2 text-center text-xs font-medium text-warning">
+                          Auto-renew is off{sub.currentPeriodEnd ? ` — ends ${new Date(sub.currentPeriodEnd).toLocaleDateString()}` : ""}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleEnableAutoRenew()}
+                          disabled={actionLoading}
+                          className="w-full rounded-xl border border-primary/30 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary transition hover:bg-primary/20 disabled:opacity-50"
+                        >
+                          {actionLoading ? "Updating..." : "Turn on auto-renew"}
+                        </button>
                       </div>
                     ) : (
-                      <button
-                        onClick={() => setShowCancelModal(true)}
-                        disabled={actionLoading}
-                        className="w-full rounded-xl border border-error/30 bg-error/10 px-4 py-2 text-xs font-semibold text-error transition hover:bg-error/20 disabled:opacity-50"
-                      >
-                        Cancel Subscription
-                      </button>
+                      <div className="space-y-3">
+                        <div className="rounded-xl bg-primary/10 p-2 text-center text-xs font-medium text-primary">
+                          Auto-renew is on
+                        </div>
+                        <button
+                          onClick={() => setShowCancelModal(true)}
+                          disabled={actionLoading}
+                          className="w-full rounded-xl border border-error/30 bg-error/10 px-4 py-2 text-xs font-semibold text-error transition hover:bg-error/20 disabled:opacity-50"
+                        >
+                          Turn off auto-renew
+                        </button>
+                      </div>
                     )
                   ) : (
                     <p className="text-center text-xs text-text-muted">Current plan</p>
@@ -1411,9 +1451,9 @@ export default function BillingPage() {
                 <AlertCircle className="h-5 w-5 text-error" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-text">Cancel Subscription</h3>
+                <h3 className="text-lg font-black text-text">Turn off auto-renew?</h3>
                 <p className="text-xs text-text-secondary">
-                  Are you sure you want to cancel your {plan?.name ?? "paid"} subscription?
+                  Are you sure you want your {plan?.name ?? "paid"} subscription to end after this billing period?
                 </p>
               </div>
             </div>
@@ -1429,7 +1469,7 @@ export default function BillingPage() {
                 onClick={() => setShowCancelModal(false)}
                 className="flex-1 rounded-xl border border-border bg-background/30 px-4 py-2.5 text-xs font-semibold text-text transition hover:bg-glass-hover"
               >
-                Keep Subscription
+                Keep auto-renew on
               </button>
               <button
                 onClick={handleCancelSubscription}
@@ -1439,7 +1479,7 @@ export default function BillingPage() {
                 {actionLoading ? (
                   <Cardio size="28" color="white" speed="1.5" stroke="3" bgOpacity="0.1" />
                 ) : (
-                  "Confirm Cancel"
+                  "Turn off auto-renew"
                 )}
               </button>
             </div>

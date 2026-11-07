@@ -11,7 +11,11 @@ import {
   initializeTransaction as paystackInitializeTransaction,
   chargeAuthorization as paystackChargeAuthorization,
 } from "@/lib/paystack/transactions";
-import { cancelSubscription as paystackCancelSubscription } from "@/lib/paystack/subscriptions";
+import {
+  cancelSubscription as paystackCancelSubscription,
+  enableSubscription as paystackEnableSubscription,
+  getSubscription as paystackGetSubscription,
+} from "@/lib/paystack/subscriptions";
 
 export class PaystackPaymentProvider implements PaymentProvider {
   public readonly name = "paystack";
@@ -52,8 +56,15 @@ export class PaystackPaymentProvider implements PaymentProvider {
     return { reference: res.reference };
   }
 
-  async cancelSubscription(subscriptionCode: string, token: string = ""): Promise<boolean> {
-    return paystackCancelSubscription(subscriptionCode, token);
+  async setSubscriptionAutoRenew(subscriptionCode: string, enabled: boolean): Promise<boolean> {
+    const subscription = await paystackGetSubscription(subscriptionCode);
+    if (!subscription.email_token) {
+      throw new Error("Paystack did not return an email token for this subscription.");
+    }
+
+    return enabled
+      ? paystackEnableSubscription(subscriptionCode, subscription.email_token)
+      : paystackCancelSubscription(subscriptionCode, subscription.email_token);
   }
 
   verifyWebhookSignature(rawBody: string, signature: string | null): boolean {

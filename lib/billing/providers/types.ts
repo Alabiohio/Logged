@@ -46,7 +46,7 @@ export interface PaymentProvider {
     reference: string;
   }>;
 
-  cancelSubscription(subscriptionCode: string, token?: string): Promise<boolean>;
+  setSubscriptionAutoRenew(subscriptionCode: string, enabled: boolean): Promise<boolean>;
 
   verifyWebhookSignature(rawBody: string, signature: string | null): boolean;
 

@@ -98,6 +98,14 @@ export async function setSubscriptionPlan(
     updatedAt: new Date(),
   };
 
+  if (
+    existing.planId !== planId ||
+    (paystackData?.periodEnd !== undefined &&
+      existing.currentPeriodEnd?.getTime() !== paystackData.periodEnd.getTime())
+  ) {
+    updateData.endNoticeSentAt = null;
+  }
+
   if (paystackData?.customerCode !== undefined) {
     updateData.paystackCustomerCode = paystackData.customerCode;
   }
@@ -133,6 +141,25 @@ export async function cancelSubscription(userId: string) {
     .update(subscriptions)
     .set({
       cancelAtPeriodEnd: true,
+      updatedAt: new Date(),
+    })
+    .where(eq(subscriptions.id, sub.subscription.id))
+    .returning();
+
+  return updated[0];
+}
+
+export async function enableSubscriptionAutoRenew(userId: string) {
+  const sub = await getUserSubscription(userId);
+  if (!sub) {
+    return null;
+  }
+
+  const updated = await db
+    .update(subscriptions)
+    .set({
+      cancelAtPeriodEnd: false,
+      endNoticeSentAt: null,
       updatedAt: new Date(),
     })
     .where(eq(subscriptions.id, sub.subscription.id))
