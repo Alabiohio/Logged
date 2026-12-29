@@ -175,7 +175,9 @@ export class V2IngestionWorker {
                         .onConflictDoNothing({ target: [logs.projectId, logs.eventId] })
                         .returning({ id: logs.id, eventId: logs.eventId })
                     : [];
-                const insertedEventIds = new Set(inserted.map((row) => row.eventId));
+                const insertedEventIds = new Set(
+                    inserted.map((row) => row.eventId).filter((eventId): eventId is string => eventId !== null)
+                );
 
                 if (inserted.length > 0) {
                     const { periodStart, periodEnd } = getCurrentPeriod();

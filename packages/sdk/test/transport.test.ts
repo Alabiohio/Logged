@@ -26,8 +26,10 @@ function response(status = 202, headers?: HeadersInit): Response {
 }
 
 function eventBody(call: FetchCall): { events?: LogPayload[]; logs?: LogPayload[] } {
-  assert.equal(typeof call.init?.body, "string");
-  return JSON.parse(call.init.body as string) as { events?: LogPayload[]; logs?: LogPayload[] };
+  const init = call.init;
+  assert.ok(init);
+  assert.equal(typeof init.body, "string");
+  return JSON.parse(init.body as string) as { events?: LogPayload[]; logs?: LogPayload[] };
 }
 
 test("v2 uses the conformance event shape, UTC timestamps, and SDK headers", async () => {

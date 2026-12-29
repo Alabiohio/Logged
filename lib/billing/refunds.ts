@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { billingEvents, paymentRefunds, users, walletAccounts, walletTransactions } from "@/db/schema";
 import { db } from "@/lib/db";
