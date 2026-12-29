@@ -71,6 +71,62 @@
       "when": 1794056400000,
       "tag": "0010_subscription_ended_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798305180080,
+      "tag": "v2/0011_v1_durable_ingestion",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798306100000,
+      "tag": "v2/0012_v2_event_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798306200000,
+      "tag": "v2/0013_v2_durable_batches",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798306300000,
+      "tag": "v2/0014_v2_idempotency",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798306400000,
+      "tag": "v2/0015_browser_ingestion_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798548832303,
+      "tag": "v2/0016_flutterwave_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798551600000,
+      "tag": "v2/0017_usd_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798556400000,
+      "tag": "v2/0018_payment_refunds",
+      "breakpoints": true
     }
   ]
 }

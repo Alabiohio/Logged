@@ -6,11 +6,19 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "migrate": "tsx db/migrate.ts",
+    "test:sdk": "node --import tsx --test packages/sdk/test/transport.test.ts",
+    "test:v1-ingestion": "node --import tsx --test lib/worker/ingestion-worker.test.ts",
+    "test:v2-contract": "node --import tsx --test lib/logs/v2-contract.test.ts",
+    "worker:v2": "node --import tsx scripts/v2-ingestion-worker.ts",
+    "replay:v2-dead-letter": "node --import tsx scripts/replay-v2-dead-letter.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
     "@next/third-parties": "^16.3.4",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "@types/qrcode": "^1.5.6",
     "better-auth": "^1.6.26",
     "dotenv": "^17.4.2",
@@ -26,6 +34,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "resend": "^6.24.0",
+    "three": "^0.188.0",
     "uuid": "^14.0.1"
   },
   "devDependencies": {

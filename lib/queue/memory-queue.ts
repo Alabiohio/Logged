@@ -33,6 +33,15 @@ export class MemoryQueueAdapter implements LogQueueAdapter {
         this.inFlight.delete(ackHandle);
     }
 
+    async nack(ackHandle: string, error?: string): Promise<void> {
+        const items = this.inFlight.get(ackHandle);
+        if (items) {
+            this.queue.push(...items);
+        }
+        if (error) console.error(`[MemoryQueue] Batch returned to queue after failure: ${error}`);
+        this.inFlight.delete(ackHandle);
+    }
+
     async length(): Promise<number> {
         return this.queue.length;
     }

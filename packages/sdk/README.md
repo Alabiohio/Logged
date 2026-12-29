@@ -20,37 +20,61 @@ bun add @oheoco/logged
 
 ## Quickstart
 
-The SDK sends logs to the Logged ingestion endpoint at:
+The SDK defaults to the existing v1 endpoint for compatibility:
 
 ```bash
 https://logged.oheo.site/api/v1/logs
 ```
 
-It does not currently expose a custom `baseUrl` constructor option.
+Set `apiVersion: "v2"` to use the v2 preview endpoint. `baseUrl` is the host
+or path prefix; the SDK appends `/api/v{version}/logs`.
 
 ### Initialize the SDK
+
+This example uses a server project key and belongs in a trusted server
+environment.
 
 ```typescript
 import { Logged } from "@oheoco/logged";
 
 const logger = new Logged({
-  apiKey: "YOUR_PROJECT_API_KEY",
+  apiKey: "YOUR_SERVER_API_KEY",
   environment: "production",
 });
 ```
 
-### Browser script tag usage
+### V2 preview
 
-```html
-<script src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"></script>
-<script>
-  const logger = new Logged({
-    apiKey: "YOUR_PROJECT_API_KEY",
-    environment: "production",
-  });
+```typescript
+const logger = new Logged({
+  apiKey: process.env.LOGGED_API_KEY!,
+  apiVersion: "v2",
+  baseUrl: "http://localhost:3000",
+  environment: "production",
+});
 
-  logger.info("Page loaded");
-</script>
+logger.logEvent({
+  level: "error",
+  message: "Payment provider timed out",
+  eventId: "payment-timeout-123",
+});
+```
+
+The v2 transport generates an event ID and UTC timestamp when omitted, adds
+SDK headers, and reuses a request idempotency key across retries.
+
+For browser applications, create a restricted browser ingestion credential in
+the project dashboard and use that `lgbr_` key instead of a server project API
+key. The SDK selects v2 automatically for browser credentials; you can also set
+`apiVersion: "v2"` explicitly. Browser credentials are public identifiers, so
+limit them to exact origins and the environment they serve.
+
+```typescript
+const logger = new Logged({
+  apiKey: process.env.NEXT_PUBLIC_LOGGED_BROWSER_KEY!,
+  apiVersion: "v2",
+  environment: "production",
+});
 ```
 
 ---
@@ -117,34 +141,45 @@ logger.interceptConsole();
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `apiKey` | `string` | **Required** | Your Logged project API key. |
-| `environment` | `string` | `undefined` | Adds a project environment label such as `development`, `staging`, or `production`. |
-| `debug` | `boolean` | `false` | Enables extra SDK logging for failed requests and internal capture errors. |
+| `apiKey` | `string` | **Required** | Server project API key or restricted browser ingestion credential. |
+| `apiVersion` | `"v1" \| "v2"` | `"v1"` | Selects the API contract. v2 is currently preview. |
+| `baseUrl` | `string` | `"https://logged.oheo.site"` | API host or path prefix; the SDK appends the versioned logs path. |
+| `environment` | `string` | `undefined` | Adds an environment label. V2 accepts `development`, `staging`, or `production`. |
+| `debug` | `boolean` | `false` | Enables additional internal capture diagnostics. |
+| `maxBatchSize` | `number` | `100` | Maximum events per request (1–100). |
+| `maxBatchBytes` | `number` | `262144` | Maximum serialized UTF-8 request size (1–262144 bytes). |
+| `flushIntervalMs` | `number` | `100` | Delay before sending a non-full batch. |
+| `timeoutMs` | `number` | `10000` | Timeout for each HTTP attempt. |
+| `maxRetries` | `number` | `3` | Retries after network failures and retryable HTTP statuses. |
+| `retryBaseDelayMs` | `number` | `250` | Initial exponential retry delay. |
+| `maxRetryDelayMs` | `number` | `5000` | Maximum retry delay; `Retry-After` is honored up to this limit. |
+| `onError` | `(error: Error) => void` | `undefined` | Receives failed automatic sends and v2 partial-batch rejections. |
 
-> The SDK currently sends logs to the default Logged ingestion endpoint and does not expose a custom `baseUrl` constructor option.
+### Flush and close
 
-### Browser globals and script tag usage
+`flush()` sends all queued events and rejects if a batch cannot be delivered.
+Transient failures retain the batch with its original body and idempotency key,
+so you can retry by calling `flush()` again. Permanent HTTP rejections are
+reported and removed so they do not block later events. `close()` stops browser
+capture and flushes before closing the logger.
 
-```html
-<script src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"></script>
-<script>
-  const logger = new Logged({
-    apiKey: "YOUR_PROJECT_API_KEY",
-    environment: "production",
-  });
-
-  logger.auto();
-  logger.interceptConsole();
-</script>
+```typescript
+await logger.flush();
+await logger.close();
 ```
 
-The browser build also exposes `window.Logged` and `window.logged`. If a script tag includes `data-api-key`, the SDK auto-creates a logger and enables auto capture and console capture unless you disable them with `data-auto="false"` or `data-console="false"`.
+### Browser globals
+
+The browser build continues to expose `window.Logged` and `window.logged`.
+Use a restricted `lgbr_` browser credential for browser ingestion. V2 browser
+clients reject server project keys, and browser credentials require the v2
+endpoint.
 
 ### Debugging
 
 ```typescript
 const logger = new Logged({
-  apiKey: "YOUR_PROJECT_API_KEY",
+  apiKey: "YOUR_SERVER_API_KEY",
   debug: true,
 });
 ```
@@ -158,7 +193,7 @@ With `debug: true`, the SDK logs failed transport requests and any internal capt
 Full TypeScript definitions are bundled out of the box:
 
 ```typescript
-import type { LoggedConfig, LogLevel, LogMetadata, LogPayload } from "@oheoco/logged";
+import type { ApiVersion, LoggedConfig, LogLevel, LogMetadata, LogPayload } from "@oheoco/logged";
 ```
 
 ---

@@ -33,7 +33,15 @@ export async function getUserLimits(userId: string) {
   }
 
   const maxProjects = activePlan?.projectLimit ?? planConfig.projects;
-  const maxLogsPerMonth = activePlan?.includedLogs ?? planConfig.logsPerMonth;
+  const isLegacyPaystackPlan = activePlan !== undefined
+    && subWithPlan !== null
+    && subWithPlan.subscription.paymentProvider === "paystack"
+    && subWithPlan.subscription.billingCurrency === "NGN";
+  const maxLogsPerMonth = activePlan
+    ? isLegacyPaystackPlan
+      ? subWithPlan?.subscription.billingIncludedLogs ?? activePlan.includedLogs
+      : activePlan.includedLogs
+    : planConfig.logsPerMonth;
   const retentionDays = activePlan?.retentionDays ?? planConfig.retentionDays;
 
   const paygAvailable = activePlan?.paygEnabled ?? planConfig.paygEnabled;

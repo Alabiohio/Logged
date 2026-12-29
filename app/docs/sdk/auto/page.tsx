@@ -32,20 +32,18 @@ export default function AutoPage() {
 
       <section className="space-y-4">
         <h2 className="text-2xl font-bold text-text">Setup</h2>
-        <CodeBlock
-          language="typescript"
-          code={`import { Logged } from "@oheoco/logged";
-
-const logger = new Logged({
-  apiKey: process.env.NEXT_PUBLIC_LOGGED_API_KEY!,
-});
-
-logger.auto();`}
-        />
         <p className="text-sm leading-7 text-text-secondary">
-          Once enabled, Logged listens for global browser error events and sends
-          them to the dashboard without any additional code.
+          Auto capture listens for global browser error events. In browser
+          applications, initialize Logged with a restricted browser ingestion
+          credential from the project dashboard; its <span className="font-mono text-primary">lgbr_</span>
+          prefix selects the v2 endpoint.
         </p>
+        <Callout variant="info" title="Browser credential restrictions">
+          Browser credentials are public identifiers, limited to configured
+          origins, one environment, a request rate, and a daily event quota.
+          Never put a server project API key in browser code or a
+          <code className="font-mono text-primary"> NEXT_PUBLIC_*</code> variable.
+        </Callout>
       </section>
 
       <section className="space-y-4">
@@ -75,6 +73,25 @@ throw new Error("Something went wrong");`}
       </section>
 
       <section className="space-y-4">
+        <h2 className="text-2xl font-bold text-text">Script tag</h2>
+        <p className="text-sm leading-7 text-text-secondary">
+          The browser bundle can initialize itself from script attributes. Use
+          the restricted browser key and set its allowed origin in the
+          dashboard.
+        </p>
+        <CodeBlock
+          language="html"
+          code={`<script
+  src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"
+  data-api-key="YOUR_BROWSER_INGESTION_KEY"
+  data-api-version="v2"
+  data-environment="production"
+  data-console="false"
+></script>`}
+        />
+      </section>
+
+      <section className="space-y-4">
         <h2 className="text-2xl font-bold text-text">Cleanup</h2>
         <CodeBlock
           language="typescript"
@@ -94,26 +111,11 @@ throw new Error("Something went wrong");`}
           <code className="font-mono text-primary">useEffect</code> or a client
           component so it never runs during server rendering.
         </Callout>
-        <CodeBlock
-          language="tsx"
-          code={`"use client";
-
-import { useEffect } from "react";
-import { Logged } from "@oheoco/logged";
-
-const logger = new Logged({
-  apiKey: process.env.NEXT_PUBLIC_LOGGED_API_KEY!,
-});
-
-export function LoggedProvider() {
-  useEffect(() => {
-    logger.auto();
-    return () => logger.stopAutoCapture();
-  }, []);
-
-  return null;
-}`}
-        />
+        <p className="text-sm leading-7 text-text-secondary">
+          The client-side v2 setup example is omitted until restricted browser
+          credentials are available. Never put a server project API key in
+          <code className="font-mono text-primary"> NEXT_PUBLIC_*</code>.
+        </p>
       </section>
 
       <section className="space-y-4">

@@ -27,62 +27,67 @@ export async function bulkIngestLogs(items: LogQueueItem[]): Promise<BulkIngestR
         ...item.log,
     }));
 
-    let insertedCount = 0;
-    let failedCount = 0;
+    try {
+        return await db.transaction(async (tx) => {
+            let insertedCount = 0;
+            const insertedIds = new Set<string>();
 
-    // 1. Chunked bulk insert into `logs` table
-    for (let i = 0; i < logRecords.length; i += DB_BATCH_CHUNK_SIZE) {
-        const chunk = logRecords.slice(i, i + DB_BATCH_CHUNK_SIZE);
-        try {
-            await db.insert(logs).values(chunk);
-            insertedCount += chunk.length;
-        } catch (error) {
-            console.error(`[BulkIngest] Error inserting chunk ${i}-${i + chunk.length}:`, error);
-            failedCount += chunk.length;
-        }
-    }
-
-    // 2. Aggregate log counts per user for periodic usage updates
-    const userCounts = new Map<string, number>();
-    for (const item of items) {
-        if (item.userId) {
-            userCounts.set(item.userId, (userCounts.get(item.userId) ?? 0) + 1);
-        }
-    }
-
-    // 3. Perform atomic usage increment per user
-    if (userCounts.size > 0) {
-        const { periodStart, periodEnd } = getCurrentPeriod();
-
-        for (const [userId, count] of userCounts.entries()) {
-            try {
-                await db
-                    .insert(usage)
-                    .values({
-                        id: uuidv4(),
-                        userId,
-                        periodStart,
-                        periodEnd,
-                        logsCount: count,
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                    })
-                    .onConflictDoUpdate({
-                        target: [usage.userId, usage.periodStart],
-                        set: {
-                            logsCount: sql`${usage.logsCount} + ${count}`,
-                            updatedAt: new Date(),
-                        },
-                    });
-            } catch (error) {
-                console.error(`[BulkIngest] Error updating usage for user ${userId}:`, error);
+            for (let i = 0; i < logRecords.length; i += DB_BATCH_CHUNK_SIZE) {
+                const chunk = logRecords.slice(i, i + DB_BATCH_CHUNK_SIZE);
+                const inserted = await tx
+                    .insert(logs)
+                    .values(chunk)
+                    .onConflictDoNothing({ target: logs.id })
+                    .returning({ id: logs.id });
+                insertedCount += inserted.length;
+                for (const row of inserted) insertedIds.add(row.id);
             }
-        }
-    }
 
-    return {
-        totalProcessed: items.length,
-        inserted: insertedCount,
-        failed: failedCount,
-    };
+            const userCounts = new Map<string, number>();
+            const userByLogId = new Map(items.map((item) => [item.id, item.userId]));
+            for (const id of insertedIds) {
+                const userId = userByLogId.get(id);
+                if (userId) {
+                    userCounts.set(userId, (userCounts.get(userId) ?? 0) + 1);
+                }
+            }
+
+            if (userCounts.size > 0) {
+                const { periodStart, periodEnd } = getCurrentPeriod();
+                for (const [userId, count] of userCounts.entries()) {
+                    await tx
+                        .insert(usage)
+                        .values({
+                            id: uuidv4(),
+                            userId,
+                            periodStart,
+                            periodEnd,
+                            logsCount: count,
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .onConflictDoUpdate({
+                            target: [usage.userId, usage.periodStart],
+                            set: {
+                                logsCount: sql`${usage.logsCount} + ${count}`,
+                                updatedAt: new Date(),
+                            },
+                        });
+                }
+            }
+
+            return {
+                totalProcessed: items.length,
+                inserted: insertedCount,
+                failed: 0,
+            };
+        });
+    } catch (error) {
+        console.error("[BulkIngest] Batch transaction failed; batch will be retried:", error);
+        return {
+            totalProcessed: items.length,
+            inserted: 0,
+            failed: items.length,
+        };
+    }
 }

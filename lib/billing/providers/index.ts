@@ -1,5 +1,6 @@
 import { PaymentProvider } from "./types";
 import { PaystackPaymentProvider } from "./paystack";
+import { FlutterwavePaymentProvider } from "./flutterwave";
 import { db } from "@/lib/db";
 import { settings } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -9,6 +10,8 @@ const providersRegistry = new Map<string, PaymentProvider>();
 // Register default built-in providers
 const defaultPaystack = new PaystackPaymentProvider();
 providersRegistry.set(defaultPaystack.name, defaultPaystack);
+const defaultFlutterwave = new FlutterwavePaymentProvider();
+providersRegistry.set(defaultFlutterwave.name, defaultFlutterwave);
 
 /**
  * Register a custom or new payment provider implementation at runtime.
@@ -45,3 +48,5 @@ export async function getPaymentProvider(name?: string): Promise<PaymentProvider
 
 export * from "./types";
 export * from "./paystack";
+export * from "./flutterwave";
+export * from "../flutterwave-plan-id";

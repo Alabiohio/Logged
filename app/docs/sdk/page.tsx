@@ -45,7 +45,9 @@ const logger = new Logged({
         <Callout variant="info" title="Browser vs Node">
           The SDK works in both browsers and Node.js. Browser-only features,
           such as auto capture and console interception, are guarded so they
-          do nothing in server environments.
+          do nothing in server environments. Use a restricted browser ingestion
+          credential in client-side applications; keep server project API keys
+          in trusted server environments.
         </Callout>
       </section>
 
@@ -99,20 +101,23 @@ const logger = new Logged({
         <h2 className="text-2xl font-bold text-text">Browser globals and script tags</h2>
         <CodeBlock
           language="html"
-          code={`<script src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"></script>
-<script>
-  const logger = new Logged({
-    apiKey: "YOUR_PROJECT_API_KEY",
-    environment: "production",
-  });
-
-  logger.auto();
-  logger.interceptConsole();
-</script>`}
+          code={`<script
+  src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"
+  data-api-key="YOUR_BROWSER_INGESTION_KEY"
+  data-api-version="v2"
+  data-environment="production"
+  data-console="false"
+></script>`}
         />
         <p className="text-sm leading-7 text-text-secondary">
-          The browser build also exposes <code className="font-mono text-primary">window.Logged</code> and <code className="font-mono text-primary">window.logged</code>. If a script tag includes <code className="font-mono text-primary">data-api-key</code>, the SDK can auto-create a logger instance and start auto capture or console capture unless disabled with <code className="font-mono text-primary">data-auto=&quot;false&quot;</code> or <code className="font-mono text-primary">data-console=&quot;false&quot;</code>.
+          The browser build exposes <code className="font-mono text-primary">window.Logged</code> and <code className="font-mono text-primary">window.logged</code>.
         </p>
+        <Callout variant="info" title="Use a restricted browser credential">
+          Create a browser ingestion credential in the project dashboard and
+          configure its exact origin and environment. Browser credentials are
+          public identifiers; never expose a server project API key in browser
+          code.
+        </Callout>
       </section>
 
       <section className="space-y-4">
@@ -121,7 +126,7 @@ const logger = new Logged({
           <li>Use <code className="font-mono text-primary">logger.capture()</code> around async work and external API calls.</li>
           <li>Enable <code className="font-mono text-primary">logger.auto()</code> in browser apps to capture uncaught errors and rejected promises.</li>
           <li>Enable <code className="font-mono text-primary">logger.interceptConsole()</code> during debugging to forward browser logs without stripping existing console output.</li>
-          <li>Keep the API key on the server when possible; if it must live in browser code, use a public project key and avoid exposing secrets.</li>
+          <li>Keep server project API keys on the server; use restricted browser credentials for v2 browser ingestion.</li>
         </ul>
       </section>
 

@@ -37,21 +37,24 @@ export default function JavaScriptExamplePage() {
 import { Logged } from "@oheoco/logged";
 
   const logger = new Logged({
-    apiKey: "YOUR_API_KEY",
+      apiKey: "YOUR_BROWSER_INGESTION_KEY",
+      apiVersion: "v2",
   });
 
   logger.auto();
   logger.info("Application started");
 </script>`}
         />
-        <Callout variant="warning" title="Hardcoded keys">
-          This example uses a hardcoded API key for brevity. In production, load
-          the key from an environment variable or inject it from your backend.
+        <Callout variant="info" title="Browser credential">
+          Use a restricted browser credential created in the project dashboard.
+          Browser credentials are public identifiers limited by allowed origins,
+          environment, rate limits, and daily event quota. Never put a server
+          project API key in browser code.
         </Callout>
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-2xl font-bold text-text">CommonJS</h2>
+        <h2 className="text-2xl font-bold text-text">Node.js CommonJS</h2>
         <CodeBlock
           language="javascript"
           code={`const { Logged } = require("@oheoco/logged");
@@ -65,7 +68,7 @@ logger.info("Server started");`}
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-2xl font-bold text-text">ES modules</h2>
+        <h2 className="text-2xl font-bold text-text">Node.js ES modules</h2>
         <CodeBlock
           language="javascript"
           code={`import { Logged } from "@oheoco/logged";

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { plans, settings } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getPaystackPlanCode, getPaystackPlanCodeEnvName } from "@/lib/billing/paystack-plan-code";
+import { getProviderPlanId, getProviderPlanIdEnvName } from "@/lib/billing/flutterwave-plan-id";
 
 const PLAN_INTERVALS = new Set(["daily", "weekly", "monthly", "quarterly", "biannually", "annually"]);
 
@@ -138,14 +138,12 @@ async function validatePlanChanges(
   candidate: typeof plans.$inferSelect,
   replacingPlanId?: string
 ) {
-  const [billingSetting] = await Promise.all([
-    db
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, "billing_enabled"))
-      .limit(1),
+  const [billingSetting, providerSetting] = await Promise.all([
+    db.select({ value: settings.value }).from(settings).where(eq(settings.key, "billing_enabled")).limit(1),
+    db.select({ value: settings.value }).from(settings).where(eq(settings.key, "payment_provider")).limit(1),
   ]);
   if (billingSetting[0]?.value !== "true") return null;
+  const providerName = providerSetting[0]?.value || "flutterwave";
 
   const currentPlans = await db.select().from(plans);
   const prospectivePlans = currentPlans
@@ -153,20 +151,20 @@ async function validatePlanChanges(
     .concat(candidate);
   const activePaidPlans = prospectivePlans.filter((plan) => plan.isActive && plan.price > 0);
   if (activePaidPlans.length === 0) {
-    return "Billing is enabled, so at least one active paid plan must have an interval and Paystack plan code.";
+    return "Billing is enabled, so at least one active paid plan must have an interval and provider plan ID.";
   }
   if (
     activePaidPlans.some((plan) => {
-      return !plan.interval?.trim() || !getPaystackPlanCode(plan.name);
+      return !plan.interval?.trim() || !getProviderPlanId(plan.name, providerName);
     })
   ) {
     const missingPlan = activePaidPlans.find(
-      (plan) => !plan.interval?.trim() || !getPaystackPlanCode(plan.name)
+      (plan) => !plan.interval?.trim() || !getProviderPlanId(plan.name, providerName)
     );
-    if (missingPlan && !getPaystackPlanCode(missingPlan.name)) {
-      return `Set ${getPaystackPlanCodeEnvName(missingPlan.name)} in the deployment environment before saving.`;
+    if (missingPlan && !getProviderPlanId(missingPlan.name, providerName)) {
+      return `Set ${getProviderPlanIdEnvName(missingPlan.name, providerName)} in the deployment environment before saving.`;
     }
-    return "Every active paid plan needs a billing interval and Paystack plan code while billing is enabled.";
+    return "Every active paid plan needs a billing interval and provider plan ID while billing is enabled.";
   }
   return null;
 }
@@ -178,12 +176,17 @@ export async function GET() {
   }
 
   try {
-    const rows = await db.select().from(plans).orderBy(asc(plans.sortOrder), asc(plans.name));
+    const [rows, providerRows] = await Promise.all([
+      db.select().from(plans).orderBy(asc(plans.sortOrder), asc(plans.name)),
+      db.select({ value: settings.value }).from(settings).where(eq(settings.key, "payment_provider")).limit(1),
+    ]);
+    const providerName = providerRows[0]?.value || "flutterwave";
     const configuredPlans = rows.map((plan) => ({
       ...plan,
       paystackPlanCode: null,
-      paystackPlanCodeConfigured: Boolean(getPaystackPlanCode(plan.name)),
-      paystackPlanCodeEnvName: getPaystackPlanCodeEnvName(plan.name),
+      paymentPlanConfigured: Boolean(getProviderPlanId(plan.name, providerName)),
+      paymentPlanEnvName: getProviderPlanIdEnvName(plan.name, providerName),
+      paymentProviderName: providerName,
     }));
     return NextResponse.json({ plans: configuredPlans });
   } catch (error) {

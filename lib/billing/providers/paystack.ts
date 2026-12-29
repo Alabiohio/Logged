@@ -5,6 +5,7 @@ import {
   CheckoutParams,
   ChargeAuthorizationParams,
   ParsedWebhookEvent,
+  VerifiedTransaction,
 } from "./types";
 import { createCustomer as paystackCreateCustomer } from "@/lib/paystack/customers";
 import {
@@ -17,6 +18,7 @@ import {
   getSubscription as paystackGetSubscription,
 } from "@/lib/paystack/subscriptions";
 import { PaystackError } from "@/lib/paystack/client";
+import { verifyTransaction as paystackVerifyTransaction } from "@/lib/paystack/transactions";
 
 export class PaystackPaymentProvider implements PaymentProvider {
   public readonly name = "paystack";
@@ -55,6 +57,21 @@ export class PaystackPaymentProvider implements PaymentProvider {
       metadata: params.metadata,
     });
     return { reference: res.reference };
+  }
+
+  async verifyTransaction(reference: string): Promise<VerifiedTransaction> {
+    const transaction = await paystackVerifyTransaction(reference);
+    return {
+      status: transaction.status,
+      reference: transaction.reference,
+      amount: transaction.amount,
+      currency: transaction.currency,
+      metadata: transaction.metadata,
+      customerCode: transaction.customer?.customer_code,
+      subscriptionCode: transaction.subscription_code,
+      planCode: transaction.plan_object?.plan_code,
+      authorizationCode: transaction.authorization?.authorization_code,
+    };
   }
 
   async setSubscriptionAutoRenew(subscriptionCode: string, enabled: boolean): Promise<boolean> {
@@ -107,6 +124,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
       customerCode: data.customer?.customer_code,
       subscriptionCode: data.subscription_code,
       planCode: data.plan?.plan_code || data.plan_object?.plan_code,
+      authorizationCode: data.authorization?.authorization_code,
       metadata: data.metadata,
       raw: payload,
     };

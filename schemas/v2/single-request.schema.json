@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://logged.oheo.site/schemas/v2/single-request.schema.json",
+  "title": "Logged v2 single-event request",
+  "allOf": [
+    { "$ref": "event.schema.json" },
+    { "not": { "required": ["events"] } }
+  ]
+}

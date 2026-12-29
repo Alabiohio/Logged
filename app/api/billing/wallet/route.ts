@@ -4,23 +4,30 @@ import { NextResponse } from "next/server";
 import { getPaymentProvider } from "@/lib/billing/providers";
 import { getOrCreateWallet } from "@/lib/billing/wallet";
 import { billingProfileUrl, getBillingProfile, isBillingProfileComplete } from "@/lib/billing/profile";
-import { getBillingConfig, toCurrencyMinorUnits } from "@/lib/billing/config";
+import {
+  getBillingConfig,
+  getMinimumWalletDeposit,
+  getUserBillingCurrency,
+  toCurrencyMinorUnits,
+} from "@/lib/billing/config";
+import { fromWalletAmountUnits, toWalletAmountUnits } from "@/lib/billing/wallet-amounts";
 
 export async function GET() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const [wallet, config] = await Promise.all([
-      getOrCreateWallet(session.user.id),
+    const [config, currency] = await Promise.all([
       getBillingConfig(),
+      getUserBillingCurrency(session.user.id),
     ]);
+    const wallet = await getOrCreateWallet(session.user.id, currency);
     return NextResponse.json({
       id: wallet.id,
-      balance: wallet.balance,
+      balance: fromWalletAmountUnits(wallet.balance, wallet.currency),
       currency: wallet.currency,
       status: wallet.status,
-      minimumDeposit: config.wallet.minimumDeposit,
+      minimumDeposit: getMinimumWalletDeposit(config, wallet.currency),
     });
   } catch (error) {
     console.error("Error fetching billing wallet:", error);
@@ -38,11 +45,26 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const amount = body.amount;
-    const config = await getBillingConfig();
-    if (!Number.isSafeInteger(amount) || amount < config.wallet.minimumDeposit) {
+    const [config, currency] = await Promise.all([
+      getBillingConfig(),
+      getUserBillingCurrency(session.user.id),
+    ]);
+    const wallet = await getOrCreateWallet(session.user.id, currency);
+    const minimumDeposit = getMinimumWalletDeposit(config, wallet.currency);
+    let amountUnits: number;
+    try {
+      if (typeof amount !== "number") throw new Error("Deposit amount must be a number.");
+      amountUnits = toWalletAmountUnits(amount, wallet.currency);
+    } catch {
+      return NextResponse.json(
+        { error: "Deposit amount has unsupported currency precision." },
+        { status: 400 }
+      );
+    }
+    if (amount < minimumDeposit || amountUnits <= 0) {
       return NextResponse.json(
         {
-          error: `Deposit amount must be at least ${config.wallet.currency} ${config.wallet.minimumDeposit.toLocaleString()}.`,
+          error: `Deposit amount must be at least ${wallet.currency} ${minimumDeposit.toLocaleString()}.`,
         },
         { status: 400 }
       );
@@ -61,19 +83,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const wallet = await getOrCreateWallet(session.user.id);
     const provider = await getPaymentProvider();
     const baseUrl = process.env.APP_URL || "http://localhost:3000";
     const transaction = await provider.initializeCheckout({
       email: billingProfile.email!,
       amount: toCurrencyMinorUnits(amount, wallet.currency),
       currency: wallet.currency,
-      callbackUrl: `${baseUrl}/dashboard/settings/billing?wallet=success`,
+      callbackUrl: `${baseUrl}/dashboard/settings/billing?wallet=success&provider=${provider.name}`,
       metadata: {
         type: "wallet_deposit",
         userId: session.user.id,
         walletId: wallet.id,
         amount,
+        currency: wallet.currency,
       },
     });
 

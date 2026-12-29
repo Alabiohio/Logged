@@ -28,16 +28,19 @@ export async function POST() {
       );
     }
 
-    const provider = await getPaymentProvider();
-    const paystackSubCode = subWithPlan.subscription.paystackSubscriptionCode;
-    if (!paystackSubCode) {
+    const providerName = subWithPlan.subscription.paymentProvider || "paystack";
+    const providerSubscriptionCode = providerName === "flutterwave"
+      ? subWithPlan.subscription.flutterwaveSubscriptionId
+      : subWithPlan.subscription.paystackSubscriptionCode;
+    if (!providerSubscriptionCode) {
       return NextResponse.json(
-        { error: "Paystack subscription details are missing. Use the auto-renew settings or contact support." },
+        { error: `${providerName} subscription details are missing. Use the auto-renew settings or contact support.` },
         { status: 409 }
       );
     }
 
-    const cancelled = await provider.setSubscriptionAutoRenew(paystackSubCode, false);
+    const provider = await getPaymentProvider(providerName);
+    const cancelled = await provider.setSubscriptionAutoRenew(providerSubscriptionCode, false);
     if (!cancelled) {
       return NextResponse.json(
         { error: `The ${provider.name} subscription could not be cancelled. Please try again.` },

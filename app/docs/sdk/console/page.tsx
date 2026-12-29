@@ -32,20 +32,14 @@ export default function ConsolePage() {
 
       <section className="space-y-4">
         <h2 className="text-2xl font-bold text-text">Setup</h2>
-        <CodeBlock
-          language="typescript"
-          code={`import { Logged } from "@oheoco/logged";
-
-const logger = new Logged({
-  apiKey: process.env.NEXT_PUBLIC_LOGGED_API_KEY!,
-});
-
-logger.interceptConsole();`}
-        />
         <p className="text-sm leading-7 text-text-secondary">
-          After calling <code className="font-mono text-primary">interceptConsole()</code>,
-          the following browser methods are forwarded to Logged while still
-          appearing in DevTools:
+          Console interception is browser-only. Initialize the browser SDK with
+          a restricted ingestion credential from the project dashboard. The
+          <span className="font-mono text-primary"> lgbr_</span> credential
+          prefix selects v2 automatically.
+        </p>
+        <p className="text-sm leading-7 text-text-secondary">
+          The following methods can be forwarded while still appearing in DevTools:
         </p>
         <ul className="list-disc space-y-2 pl-5 text-sm text-text-secondary">
           <li>

@@ -25,6 +25,39 @@ export default function RestApiPage() {
       </section>
 
       <section className="space-y-4">
+        <h2 className="text-2xl font-bold text-text">V2 universal endpoint (preview)</h2>
+        <p className="text-sm leading-7 text-text-secondary">
+          V2 is the language-neutral REST contract. It accepts a single event or
+          an <code className="font-mono text-primary">events</code> batch, supports
+          partial batch rejection and request idempotency, and is currently preview-only.
+          Existing integrations should continue using the unchanged v1 endpoint.
+        </p>
+        <CodeBlock
+          language="bash"
+          code={`curl -i -X POST https://logged.oheo.site/api/v2/logs \\
+  -H "Authorization: Bearer YOUR_SERVER_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: payment-attempt-123" \\
+  -d '{
+    "eventId": "evt_payment_123",
+    "level": "error",
+    "message": "Payment provider timed out",
+    "environment": "production",
+    "source": "server",
+    "metadata": { "requestId": "req_123" },
+    "tags": { "service": "checkout" }
+  }'`}
+        />
+        <p className="text-sm leading-7 text-text-secondary">
+          V2 allows up to 100 events and 256 KiB per request. It returns 202
+          when at least one event is valid, 400 when all events are invalid,
+          409 when an idempotency key is reused with a different body, and 503
+          when durable acceptance is unavailable. See the v2 contract and schemas
+          in the repository before integrating against this preview.
+        </p>
+      </section>
+
+      <section className="space-y-4">
         <h2 className="text-2xl font-bold text-text">Endpoint</h2>
         <CodeBlock
           language="http"
@@ -33,7 +66,9 @@ Accept: application/json
 Content-Type: application/json`}
         />
         <p className="text-sm leading-7 text-text-secondary">
-          The API supports CORS for browser clients. Preflight requests are handled automatically.
+          Preflight requests are handled automatically. Browser clients must use
+          a restricted browser credential on v2; server project API keys are
+          for trusted server environments only.
         </p>
       </section>
 
@@ -45,12 +80,20 @@ Content-Type: application/json`}
         </p>
         <CodeBlock
           language="http"
-          code={`Authorization: Bearer YOUR_API_KEY`}
+          code={`Authorization: Bearer YOUR_SERVER_API_KEY`}
         />
         <Callout variant="warning" title="Keep your key secret">
           Do not expose your API key in client-side code that runs in users&apos;
           browsers. Use a backend proxy if you need to ingest logs from a
           public client.
+        </Callout>
+        <Callout variant="info" title="Browser ingestion on v2">
+          Create a restricted browser credential in the project dashboard and
+          allowlist the exact site origin. Its <code className="font-mono text-primary">lgbr_</code>
+          key is scoped to one environment, accepted only by
+          <code className="font-mono text-primary"> POST /api/v2/logs</code>,
+          and subject to independent rate and daily event limits. Never use a
+          server API key in browser code.
         </Callout>
       </section>
 
@@ -286,7 +329,7 @@ Content-Type: application/json`}
         <CodeBlock
           language="bash"
           code={`curl -X POST https://logged.oheo.site/api/v1/logs \\
-  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Authorization: Bearer YOUR_SERVER_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "level": "error",
@@ -295,8 +338,10 @@ Content-Type: application/json`}
   }'`}
         />
         <p className="text-sm leading-7 text-text-secondary">
-          The public Logged ingestion endpoint is <code className="font-mono text-primary">https://logged.oheo.site/api/v1/logs</code>.
-          The SDK also targets this endpoint by default; it does not currently expose a custom <code className="font-mono text-primary">baseUrl</code> option.
+          The public Logged v1 ingestion endpoint is <code className="font-mono text-primary">https://logged.oheo.site/api/v1/logs</code>.
+          The SDK defaults to v1 for compatibility and supports a configurable
+          <code className="font-mono text-primary"> baseUrl</code> and opt-in
+          <code className="font-mono text-primary"> apiVersion: "v2"</code>.
         </p>
       </section>
 

@@ -1,0 +1,73 @@
+name: Go SDK release
+
+on:
+  push:
+    tags:
+      - "packages/go/v*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  verify-and-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/go/go.mod
+          cache-dependency-path: packages/go/go.mod
+
+      - name: Test SDK
+        working-directory: packages/go
+        run: go test -race ./...
+
+      - name: Vet SDK
+        working-directory: packages/go
+        run: go vet ./...
+
+      - name: Create deterministic source archive
+        id: archive
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^packages/go/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a stable tag like packages/go/v1.2.3" >&2
+            exit 1
+          fi
+          version="${tag#packages/go/}"
+          sdk_version="$(sed -n 's/^const Version = "\(.*\)"$/\1/p' packages/go/version.go)"
+          if [[ "v${sdk_version}" != "$version" ]]; then
+            echo "Go SDK version constant does not match the release tag" >&2
+            exit 1
+          fi
+          archive="logged-go-${version}.zip"
+          git archive --format=zip --output="$archive" \
+            --prefix="logged-go-${version}/" "$tag" packages/go
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
+
+      - name: Attest source archive
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.archive.outputs.path }}
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#packages/go/}"
+          gh release create "$GITHUB_REF_NAME" "${{ steps.archive.outputs.path }}" \
+            --title "Logged Go SDK ${version}" \
+            --generate-notes

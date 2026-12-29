@@ -35,5 +35,9 @@ export async function authenticateApiKey(rawKey: string) {
 
     if (!project) return null;
 
-    return { project, environment: apiKeyRecord.environment };
+    return {
+        project,
+        environment: apiKeyRecord.environment,
+        apiKeyId: apiKeyRecord.id,
+    };
 }

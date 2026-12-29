@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://logged.oheo.site/schemas/v2/batch-request.schema.json",
+  "title": "Logged v2 batch request",
+  "type": "object",
+  "required": ["events"],
+  "properties": {
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "description": "Items are validated independently; invalid items may be rejected while valid items are accepted.",
+      "items": {}
+    }
+  },
+  "additionalProperties": true,
+  "x-maxRequestBodyBytes": 262144,
+  "x-validEventSchema": { "$ref": "event.schema.json" }
+}

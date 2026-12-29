@@ -48,11 +48,11 @@ export async function settlePaygForUser(userId: string) {
       subscriptionId: subWithPlan.subscription.id,
       periodStart,
       periodEnd,
-      includedLogs: subWithPlan.plan.includedLogs,
+      includedLogs: accrual.includedLogs,
       actualLogs: periodUsage.logsCount,
       billableLogs: accrual.extraLogs,
       billableUnits: accrual.billableUnits.toFixed(4),
-      amount: accrual.estimatedAmount,
+      amount: accrual.estimatedAmount.toFixed(2),
       currency: accrual.currency,
       status: "pending",
       createdAt: new Date(),
@@ -62,22 +62,27 @@ export async function settlePaygForUser(userId: string) {
 
   // Look up user email for payment provider charge
   const billingProfile = await getBillingProfile(userId);
-  const customerCode = subWithPlan.subscription.paystackCustomerCode;
+  const providerName = subWithPlan.subscription.paymentProvider || "paystack";
+  const authorizationCode = providerName === "flutterwave"
+    ? subWithPlan.subscription.flutterwaveCardToken
+    : subWithPlan.subscription.paystackAuthorizationCode
+      ?? subWithPlan.subscription.paystackCustomerCode;
 
   try {
     if (!isBillingProfileComplete(billingProfile)) {
       return { status: "skipped", reason: "Billing information required before PAYG settlement" };
     }
 
-    if (!customerCode || !billingProfile?.email) {
-      throw new Error("Missing customer code or billing email for settlement charge");
+    if (!authorizationCode || !billingProfile?.email) {
+      throw new Error("Missing payment authorization or billing email for settlement charge");
     }
 
-    const provider = await getPaymentProvider();
+    const provider = await getPaymentProvider(providerName);
     const amountMinorUnits = toCurrencyMinorUnits(accrual.estimatedAmount, accrual.currency);
     const chargeRes = await provider.chargeAuthorization({
-      authorizationCode: customerCode,
+      authorizationCode,
       email: billingProfile.email,
+      country: billingProfile.country ?? undefined,
       amount: amountMinorUnits,
       currency: accrual.currency,
       metadata: {
@@ -91,7 +96,7 @@ export async function settlePaygForUser(userId: string) {
       .update(paygUsage)
       .set({
         status: "charged",
-        paystackRef: chargeRes.reference,
+        providerRef: chargeRes.reference,
         updatedAt: new Date(),
       })
       .where(eq(paygUsage.id, paygRecordId))

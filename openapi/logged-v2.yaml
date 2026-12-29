@@ -1,0 +1,159 @@
+openapi: 3.1.0
+info:
+  title: Logged Ingestion API
+  version: 2.0.0-preview
+  description: |
+    Language-neutral JSON ingestion API. v2 remains preview until its schema and
+    durable-worker acceptance gates pass. v1 remains available with its existing
+    request and response behavior.
+servers:
+  - url: https://logged.oheo.site
+    description: Hosted Logged API
+  - url: http://localhost:3000
+    description: Local development
+paths:
+  /api/v2/logs:
+    options:
+      operationId: v2LogsPreflight
+      summary: CORS preflight
+      responses:
+        "204":
+          description: Preflight accepted.
+          headers:
+            Access-Control-Allow-Origin:
+              schema: { type: string }
+            Access-Control-Allow-Methods:
+              schema: { type: string }
+            Access-Control-Allow-Headers:
+              schema: { type: string }
+    post:
+      operationId: createV2Logs
+      summary: Submit one event or a batch
+      description: |
+        Accepts one event object or an object containing `events` (1–100 events).
+        Batches are partially accepted: invalid events are returned in
+        `rejectedEvents`; valid non-duplicate events are durably queued. A batch
+        with no valid events returns 400. Event IDs are scoped to a project.
+        Unknown event properties are accepted and ignored; `events` is reserved
+        for the batch envelope.
+      security:
+        - bearerApiKey: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: |
+            Optional project-and-endpoint scoped request key. Same key and exact
+            body returns the original 202 response for at least 24 hours. Reusing
+            a key with a different body returns 409.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            x-maxUtf8Bytes: 128
+        - in: header
+          name: X-Logged-SDK
+          required: false
+          schema: { type: string, maxLength: 128 }
+        - in: header
+          name: X-Logged-SDK-Version
+          required: false
+          schema: { type: string, maxLength: 128 }
+      requestBody:
+        required: true
+        description: UTF-8 JSON, maximum 256 KiB (262144 bytes).
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: ../schemas/v2/single-request.schema.json
+                - $ref: ../schemas/v2/batch-request.schema.json
+            examples:
+              single:
+                summary: One event
+                value:
+                  eventId: evt_payment_123
+                  level: error
+                  message: Payment timed out
+                  timestamp: "2026-12-26T17:00:00.000Z"
+                  environment: production
+                  source: server
+                  metadata: { paymentId: pay_123 }
+                  tags: { service: checkout }
+                  contexts: { runtime: { name: node, version: "22" } }
+              batch:
+                summary: Two events
+                value:
+                  events:
+                    - { eventId: evt_1, level: info, message: Payment started }
+                    - { eventId: evt_2, level: error, message: Payment timed out }
+      responses:
+        "202":
+          description: At least one valid event was accepted, including duplicate event IDs.
+          headers:
+            X-Request-ID:
+              schema: { type: string }
+            X-RateLimit-Limit:
+              schema: { type: string }
+            X-RateLimit-Remaining:
+              schema: { type: string }
+            X-RateLimit-Reset:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/v2/success-response.schema.json
+        "400":
+          description: Invalid JSON, invalid envelope, invalid single event, or all batch events rejected.
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/v2/error-response.schema.json
+        "401":
+          description: Missing or invalid Bearer API key.
+          content:
+            application/json:
+              schema: { $ref: ../schemas/v2/error-response.schema.json }
+        "403":
+          description: Project is archived or the credential is prohibited.
+          content:
+            application/json:
+              schema: { $ref: ../schemas/v2/error-response.schema.json }
+        "409":
+          description: Idempotency-Key was already used with a different request body.
+          content:
+            application/json:
+              schema: { $ref: ../schemas/v2/error-response.schema.json }
+        "413":
+          description: Request body exceeds 256 KiB.
+          content:
+            application/json:
+              schema: { $ref: ../schemas/v2/error-response.schema.json }
+        "429":
+          description: Rate, plan, or spending limit reached.
+          headers:
+            Retry-After:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: ../schemas/v2/error-response.schema.json }
+        "500":
+          description: Unexpected server failure.
+          content:
+            application/json:
+              schema: { $ref: ../schemas/v2/error-response.schema.json }
+        "503":
+          description: Database or durable ingestion service temporarily unavailable.
+          headers:
+            Retry-After:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: ../schemas/v2/error-response.schema.json }
+components:
+  securitySchemes:
+    bearerApiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: Logged project API key
+      description: Server project API key for trusted requests without an Origin header, or a restricted lgbr_ browser ingestion credential for the exact configured Origin.

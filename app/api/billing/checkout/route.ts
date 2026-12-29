@@ -8,10 +8,7 @@ import { db } from "@/lib/db";
 import { subscriptions, plans } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { billingProfileUrl, getBillingProfile, isBillingProfileComplete } from "@/lib/billing/profile";
-import {
-  getPaystackPlanCode,
-  getPaystackPlanCodeEnvName,
-} from "@/lib/billing/paystack-plan-code";
+import { getProviderPlanId, getProviderPlanIdEnvName } from "@/lib/billing/flutterwave-plan-id";
 
 export async function POST(request: Request) {
   const session = await auth.api.getSession({
@@ -85,10 +82,11 @@ export async function POST(request: Request) {
     if (!selectedPlan.interval?.trim()) {
       return NextResponse.json({ error: "The selected plan has no billing interval configured." }, { status: 409 });
     }
-    const resolvedPlanCode = getPaystackPlanCode(selectedPlan.name);
+    const provider = await getPaymentProvider();
+    const resolvedPlanCode = getProviderPlanId(selectedPlan.name, provider.name);
     if (!resolvedPlanCode) {
       return NextResponse.json(
-        { error: `The selected plan is not configured. Set ${getPaystackPlanCodeEnvName(selectedPlan.name)} in the server environment.` },
+        { error: `The selected plan is not configured. Set ${getProviderPlanIdEnvName(selectedPlan.name, provider.name)} in the server environment.` },
         { status: 409 }
       );
     }
@@ -104,36 +102,38 @@ export async function POST(request: Request) {
       );
     }
 
-    const provider = await getPaymentProvider();
-
     // Ensure customer code exists
-    let customerCode = subWithPlan.subscription.paystackCustomerCode;
-    if (!customerCode) {
+    if (provider.name === "paystack" && !subWithPlan.subscription.paystackCustomerCode) {
+      if (!provider.createCustomer) {
+        throw new Error("The selected payment provider cannot create a customer.");
+      }
       const custRes = await provider.createCustomer({
         email: billingProfile.email!,
         name: billingProfile.fullName!,
         phone: billingProfile.phone ?? undefined,
       });
-      customerCode = custRes.customerCode;
 
       await db
         .update(subscriptions)
-        .set({ paystackCustomerCode: customerCode, updatedAt: new Date() })
+        .set({ paystackCustomerCode: custRes.customerCode, updatedAt: new Date() })
         .where(eq(subscriptions.id, subWithPlan.subscription.id));
     }
 
     const baseUrl = process.env.APP_URL || "http://localhost:3000";
     const transaction = await provider.initializeCheckout({
       email: billingProfile.email!,
+      name: billingProfile.fullName!,
+      phone: billingProfile.phone ?? undefined,
       amount: selectedPlan.price,
       currency: selectedPlan.currency,
       planCode: resolvedPlanCode,
-      callbackUrl: `${baseUrl}/dashboard/settings/billing?checkout=success`,
+      callbackUrl: `${baseUrl}/dashboard/settings/billing?checkout=success&provider=${provider.name}`,
       metadata: {
         userId,
         planId: selectedPlan.id,
         planPrice: selectedPlan.price,
         currency: selectedPlan.currency,
+        includedLogs: selectedPlan.includedLogs,
         interval: selectedPlan.interval,
         subscriptionId: subWithPlan?.subscription.id,
       },

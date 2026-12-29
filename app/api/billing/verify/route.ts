@@ -1,15 +1,16 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
-import { verifyTransaction } from "@/lib/paystack/transactions";
 import { setSubscriptionPlan } from "@/lib/billing/subscription";
 import { creditWalletDeposit } from "@/lib/billing/wallet";
-import { getBillingPeriodEnd } from "@/lib/billing/config";
+import { getBillingPeriodEnd, toCurrencyMinorUnits } from "@/lib/billing/config";
 import { syncUserProjectLimits } from "@/lib/billing/entitlements";
 import { db } from "@/lib/db";
 import { plans } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { sendPaygDepositEmail, sendSubscriptionPaymentEmail } from "@/lib/email";
+import { getPaymentProvider } from "@/lib/billing/providers";
+import { fromWalletAmountUnits } from "@/lib/billing/wallet-amounts";
 
 export async function GET(request: NextRequest) {
   const session = await auth.api.getSession({
@@ -21,14 +22,19 @@ export async function GET(request: NextRequest) {
   }
 
   const { searchParams } = new URL(request.url);
-  const reference = searchParams.get("reference") || searchParams.get("trxref");
+  const transactionId = searchParams.get("transaction_id")
+    || searchParams.get("reference")
+    || searchParams.get("trxref");
 
-  if (!reference) {
-    return NextResponse.json({ error: "Reference parameter is required" }, { status: 400 });
+  if (!transactionId) {
+    return NextResponse.json({ error: "Transaction identifier is required" }, { status: 400 });
   }
 
   try {
-    const tx = await verifyTransaction(reference);
+    const providerName = searchParams.get("provider")
+      || (searchParams.has("transaction_id") ? "flutterwave" : "paystack");
+    const provider = await getPaymentProvider(providerName);
+    const tx = await provider.verifyTransaction(transactionId);
 
     if (tx.status === "success") {
       const metadata = tx.metadata;
@@ -38,18 +44,22 @@ export async function GET(request: NextRequest) {
 
       if (metadata.type === "wallet_deposit") {
         const metadataAmount = Number(metadata.amount);
-        const amount = Number.isInteger(metadataAmount) && metadataAmount > 0
-          ? metadataAmount
-          : Math.floor(tx.amount / 100);
-        if (amount <= 0) {
+        if (
+          !Number.isFinite(metadataAmount) ||
+          metadataAmount <= 0 ||
+          toCurrencyMinorUnits(metadataAmount, tx.currency) !== tx.amount
+        ) {
           return NextResponse.json({ error: "Invalid wallet deposit amount" }, { status: 400 });
         }
+        const amount = metadataAmount;
 
         const walletTransaction = await creditWalletDeposit({
           userId: session.user.id,
           amount,
+          currency: tx.currency,
+          provider: provider.name,
           providerReference: tx.reference,
-          idempotencyKey: `deposit:paystack:${tx.reference}`,
+          idempotencyKey: `deposit:${provider.name}:${tx.reference}`,
         });
         try {
           await sendPaygDepositEmail({
@@ -57,7 +67,7 @@ export async function GET(request: NextRequest) {
             userName: session.user.name || "there",
             amount,
             currency: walletTransaction.currency,
-            balanceAfter: walletTransaction.balanceAfter,
+            balanceAfter: fromWalletAmountUnits(walletTransaction.balanceAfter, walletTransaction.currency),
             idempotencyKey: `payg-deposit-email-${tx.reference}`,
           });
         } catch (error) {
@@ -102,9 +112,16 @@ export async function GET(request: NextRequest) {
       }
       const periodStart = new Date();
       await setSubscriptionPlan(session.user.id, selectedPlan.id, {
-        customerCode: tx.customer?.customer_code,
-        subscriptionCode: tx.subscription_code,
-        planCode: tx.plan_object?.plan_code,
+        provider: provider.name,
+        customerCode: tx.customerCode,
+        subscriptionCode: tx.subscriptionCode,
+        planCode: tx.planCode,
+        authorizationCode: tx.authorizationCode,
+        billingAmount: expectedPrice,
+        billingCurrency: expectedCurrency,
+        billingIncludedLogs: typeof metadata.includedLogs === "number"
+          ? metadata.includedLogs
+          : selectedPlan.includedLogs,
         periodStart,
         periodEnd: getBillingPeriodEnd(periodStart, interval),
       });

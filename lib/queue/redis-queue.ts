@@ -110,6 +110,11 @@ export class RedisQueueAdapter implements LogQueueAdapter {
         return;
     }
 
+    async nack(ackHandle: string, error?: string): Promise<void> {
+        console.error(`[RedisQueue] Cannot durably nack lease ${ackHandle}: ${error ?? "unknown error"}`);
+        // Redis mode remains deprecated for v1 reliability; database queue is the default.
+    }
+
     async length(): Promise<number> {
         if (!this.isRedisConfigured()) {
             return this.fallbackMemoryQueue.length();

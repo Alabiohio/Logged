@@ -45,22 +45,22 @@ const DEFAULT_PLANS: PricingPlan[] = [
     displayName: "Free",
     description: "Essential log monitoring for personal projects, side apps, and development.",
     price: 0,
-    currency: "NGN",
+    currency: "USD",
     interval: null,
     includedLogs: 10_000,
     projectLimit: 2,
     retentionDays: 7,
-    paygEnabled: false,
+    paygEnabled: true,
   },
   {
     id: "plus",
     name: "plus",
     displayName: "Plus",
     description: "Expanded limits, longer retention, and pay-as-you-go flexibility for production apps.",
-    price: 500_000,
-    currency: "NGN",
+    price: 485,
+    currency: "USD",
     interval: "monthly",
-    includedLogs: 100_000,
+    includedLogs: 50_000,
     projectLimit: 10,
     retentionDays: 30,
     paygEnabled: true,
@@ -68,40 +68,42 @@ const DEFAULT_PLANS: PricingPlan[] = [
 ];
 
 const DEFAULT_PAYG_RATE: PaygRate = {
-  pricePerUnit: 500,
+  pricePerUnit: 0.45,
   logsPerUnit: 10_000,
-  currency: "NGN",
+  currency: "USD",
 };
 
-function formatPrice(amount: number, currency: string = "NGN"): { display: string; isFree: boolean } {
+function formatPrice(amount: number, currency: string = "USD"): { display: string; isFree: boolean } {
   if (amount === 0) {
     return { display: "Free", isFree: true };
   }
 
   try {
-    // If price is stored in minor units (e.g. kobo 500,000 = ₦5,000)
-    const normalized = amount >= 100 ? amount / 100 : amount;
-    const formatted = new Intl.NumberFormat("en-NG", {
+    const fractionDigits = new Intl.NumberFormat("en-US", {
       style: "currency",
-      currency: currency || "NGN",
-      maximumFractionDigits: 0,
+      currency,
+    }).resolvedOptions().maximumFractionDigits ?? 2;
+    const normalized = amount / 10 ** fractionDigits;
+    const formatted = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: currency || "USD",
+      maximumFractionDigits: fractionDigits,
     }).format(normalized);
     return { display: formatted, isFree: false };
   } catch {
-    return { display: `₦${(amount / 100).toLocaleString()}`, isFree: false };
+    return { display: `${currency} ${amount.toLocaleString()}`, isFree: false };
   }
 }
 
-function formatRate(amount: number, currency: string = "NGN"): string {
+function formatRate(amount: number, currency: string = "USD"): string {
   try {
-    const formatted = new Intl.NumberFormat("en-NG", {
+    const formatted = new Intl.NumberFormat("en-US", {
       style: "currency",
-      currency: currency || "NGN",
-      maximumFractionDigits: 0,
+      currency: currency || "USD",
     }).format(amount);
     return formatted;
   } catch {
-    return `₦${amount.toLocaleString()}`;
+    return `${currency} ${amount.toLocaleString()}`;
   }
 }
 

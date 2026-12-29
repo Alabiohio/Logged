@@ -36,13 +36,15 @@ export default function ReactExamplePage() {
           code={`import { Logged } from "@oheoco/logged";
 
 const logger = new Logged({
-  apiKey: import.meta.env.VITE_LOGGED_API_KEY,
+  apiKey: import.meta.env.VITE_LOGGED_BROWSER_KEY,
+  apiVersion: "v2",
 });`}
         />
         <Callout variant="info" title="Environment variables">
-          In Vite, expose the API key to the browser by prefixing it with{" "}
-          <span className="font-mono text-xs">VITE_</span>. Never commit real keys
-          to source control.
+          Use a restricted browser credential from the project dashboard. It is
+          public by design, scoped to approved origins, and can be safely
+          prefixed with <span className="font-mono text-xs">VITE_</span>. Never
+          expose a server project API key or commit credentials to source control.
         </Callout>
       </section>
 

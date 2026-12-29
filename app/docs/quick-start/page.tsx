@@ -70,6 +70,11 @@ export default function QuickStartPage() {
         <p className="text-base leading-7 text-text-secondary">
           Follow these steps to send your first log to Logged in about five minutes.
         </p>
+        <p className="text-sm leading-7 text-text-secondary">
+          The API-key example below is for trusted server-side code. Browser
+          applications should use a restricted browser ingestion credential
+          created in the project dashboard, never a server project API key.
+        </p>
       </section>
 
       <section className="space-y-8">

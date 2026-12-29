@@ -1,17 +1,18 @@
 import { LogQueueAdapter } from "./types";
 import { RedisQueueAdapter } from "./redis-queue";
 import { MemoryQueueAdapter } from "./memory-queue";
+import { PostgresQueueAdapter } from "./postgres-queue";
 
 /**
  * Global singleton Queue Adapter instance.
  * Automatically switches between Redis Stream Queue and Memory Queue.
  */
 function createLogQueue(): LogQueueAdapter {
-    const hasRedis = Boolean(
-        process.env.UPSTASH_REDIS_REST_URL || process.env.REDIS_URL
-    );
+    if (process.env.DATABASE_URL) {
+        return new PostgresQueueAdapter();
+    }
 
-    if (hasRedis) {
+    if (process.env.UPSTASH_REDIS_REST_URL || process.env.REDIS_URL) {
         return new RedisQueueAdapter();
     }
 

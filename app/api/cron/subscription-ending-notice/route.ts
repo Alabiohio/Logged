@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq, gt, gte, inArray, isNull, isNotNull, lte } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, isNotNull, lte, or } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { plans, subscriptions, users } from "@/db/schema";
 import {
@@ -54,7 +54,10 @@ export async function GET(request: Request) {
             .innerJoin(users, eq(subscriptions.userId, users.id))
             .where(and(
                 eq(subscriptions.status, "expired"),
-                isNotNull(subscriptions.paystackCustomerCode),
+                or(
+                    isNotNull(subscriptions.paystackCustomerCode),
+                    isNotNull(subscriptions.flutterwaveCustomerId),
+                ),
                 isNull(subscriptions.subscriptionEndedNoticeSentAt),
                 lte(subscriptions.currentPeriodEnd, now),
             ));

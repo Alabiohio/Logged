@@ -1,0 +1,14 @@
+{
+  "eventId": "evt_checkout_01",
+  "level": "error",
+  "message": "Payment provider timed out",
+  "timestamp": "2026-12-26T17:00:00.000Z",
+  "environment": "production",
+  "source": "server",
+  "metadata": { "requestId": "req_123", "attempt": 2 },
+  "tags": { "service": "checkout", "region": "eu-west-2" },
+  "contexts": { "runtime": { "name": "node", "version": "22" } },
+  "release": "2026.12.26",
+  "traceId": "trace_123",
+  "exception": { "name": "TimeoutError", "message": "Provider did not respond" }
+}

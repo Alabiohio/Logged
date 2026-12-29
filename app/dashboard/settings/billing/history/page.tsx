@@ -7,7 +7,7 @@ import { SettingsToasts } from "@/components/dashboard/SettingsToasts";
 
 interface BillingHistoryTransaction {
   id: string;
-  kind: "wallet" | "subscription";
+  kind: "wallet" | "subscription" | "refund";
   type: string;
   amount: number;
   currency: string;
@@ -17,9 +17,12 @@ interface BillingHistoryTransaction {
 }
 
 function getTransactionLabel(transaction: BillingHistoryTransaction) {
+  if (transaction.kind === "refund") return "Subscription refund";
   if (transaction.kind === "subscription") return "Subscription payment";
   if (transaction.type === "deposit") return "Wallet deposit";
   if (transaction.type === "payg_debit") return "PAYG usage";
+  if (transaction.type === "refund") return "Wallet refund";
+  if (transaction.type === "refund_reversal") return "Wallet refund reversal";
   return transaction.type.replaceAll("_", " ");
 }
 
@@ -28,6 +31,14 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime())
     ? "Date unavailable"
     : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function formatCurrency(amount: number, currency: string) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+  } catch {
+    return `${currency} ${amount.toLocaleString()}`;
+  }
 }
 
 export default function BillingHistoryPage() {
@@ -119,6 +130,8 @@ export default function BillingHistoryPage() {
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     {transaction.kind === "subscription"
                       ? <CreditCard className="h-4 w-4" />
+                      : transaction.kind === "refund"
+                        ? <CreditCard className="h-4 w-4" />
                       : <WalletCards className="h-4 w-4" />}
                   </div>
                   <div className="min-w-0">
@@ -134,7 +147,7 @@ export default function BillingHistoryPage() {
                 <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end sm:gap-1">
                   <p className={`font-mono text-sm font-bold ${transaction.amount >= 0 ? "text-success" : "text-text"}`}>
                     {transaction.amount >= 0 ? "+" : ""}
-                    {transaction.currency} {Math.abs(transaction.amount).toLocaleString()}
+                    {formatCurrency(Math.abs(transaction.amount), transaction.currency)}
                   </p>
                   <span className="rounded-full border border-border/60 px-2 py-0.5 text-[10px] font-semibold capitalize text-text-secondary">
                     {transaction.status.replaceAll("_", " ")}

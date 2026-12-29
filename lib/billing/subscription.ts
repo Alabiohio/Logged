@@ -51,9 +51,13 @@ export async function ensureFreeSub(userId: string): Promise<typeof subscription
     userId,
     planId,
     status: "active",
+    paymentProvider: "flutterwave",
     paystackCustomerCode: null,
     paystackSubscriptionCode: null,
     paystackPlanCode: null,
+    paystackAuthorizationCode: null,
+    billingAmount: null,
+    billingCurrency: null,
     currentPeriodStart: new Date(),
     currentPeriodEnd: null,
     cancelAtPeriodEnd: false,
@@ -82,10 +86,15 @@ export async function ensureFreeSub(userId: string): Promise<typeof subscription
 export async function setSubscriptionPlan(
   userId: string,
   planId: string,
-  paystackData?: {
+  providerData?: {
+    provider?: string;
     customerCode?: string;
     subscriptionCode?: string;
     planCode?: string;
+    authorizationCode?: string;
+    billingAmount?: number;
+    billingCurrency?: string;
+    billingIncludedLogs?: number;
     periodStart?: Date;
     periodEnd?: Date;
   }
@@ -101,27 +110,63 @@ export async function setSubscriptionPlan(
 
   if (
     existing.planId !== planId ||
-    (paystackData?.periodEnd !== undefined &&
-      existing.currentPeriodEnd?.getTime() !== paystackData.periodEnd.getTime())
+    (providerData?.periodEnd !== undefined &&
+      existing.currentPeriodEnd?.getTime() !== providerData.periodEnd.getTime())
   ) {
     updateData.endNoticeSentAt = null;
     updateData.subscriptionEndedNoticeSentAt = null;
   }
 
-  if (paystackData?.customerCode !== undefined) {
-    updateData.paystackCustomerCode = paystackData.customerCode;
+  if (providerData?.provider === "flutterwave") {
+    updateData.paystackCustomerCode = null;
+    updateData.paystackSubscriptionCode = null;
+    updateData.paystackPlanCode = null;
+    updateData.paystackAuthorizationCode = null;
+  } else if (providerData?.provider === "paystack") {
+    updateData.flutterwaveCustomerId = null;
+    updateData.flutterwaveSubscriptionId = null;
+    updateData.flutterwaveCardToken = null;
   }
-  if (paystackData?.subscriptionCode !== undefined) {
-    updateData.paystackSubscriptionCode = paystackData.subscriptionCode;
+
+  if (providerData?.customerCode !== undefined) {
+    if (providerData.provider === "flutterwave") {
+      updateData.flutterwaveCustomerId = providerData.customerCode;
+    } else {
+      updateData.paystackCustomerCode = providerData.customerCode;
+    }
   }
-  if (paystackData?.planCode !== undefined) {
-    updateData.paystackPlanCode = paystackData.planCode;
+  if (providerData?.subscriptionCode !== undefined) {
+    if (providerData.provider === "flutterwave") {
+      updateData.flutterwaveSubscriptionId = providerData.subscriptionCode;
+    } else {
+      updateData.paystackSubscriptionCode = providerData.subscriptionCode;
+    }
   }
-  if (paystackData?.periodStart !== undefined) {
-    updateData.currentPeriodStart = paystackData.periodStart;
+  if (providerData?.planCode !== undefined && providerData.provider !== "flutterwave") {
+    updateData.paystackPlanCode = providerData.planCode;
   }
-  if (paystackData?.periodEnd !== undefined) {
-    updateData.currentPeriodEnd = paystackData.periodEnd;
+  if (providerData?.authorizationCode !== undefined && providerData.provider === "flutterwave") {
+    updateData.flutterwaveCardToken = providerData.authorizationCode;
+  } else if (providerData?.authorizationCode !== undefined) {
+    updateData.paystackAuthorizationCode = providerData.authorizationCode;
+  }
+  if (providerData?.provider !== undefined) {
+    updateData.paymentProvider = providerData.provider;
+  }
+  if (providerData?.billingAmount !== undefined) {
+    updateData.billingAmount = providerData.billingAmount;
+  }
+  if (providerData?.billingCurrency !== undefined) {
+    updateData.billingCurrency = providerData.billingCurrency.toUpperCase();
+  }
+  if (providerData?.billingIncludedLogs !== undefined) {
+    updateData.billingIncludedLogs = providerData.billingIncludedLogs;
+  }
+  if (providerData?.periodStart !== undefined) {
+    updateData.currentPeriodStart = providerData.periodStart;
+  }
+  if (providerData?.periodEnd !== undefined) {
+    updateData.currentPeriodEnd = providerData.periodEnd;
   }
 
   const updated = await db
@@ -192,6 +237,14 @@ export async function expireSubscription(userId: string) {
         cancelAtPeriodEnd: false,
         paystackSubscriptionCode: null,
         paystackPlanCode: null,
+        paystackCustomerCode: null,
+        paystackAuthorizationCode: null,
+        flutterwaveCustomerId: null,
+        flutterwaveSubscriptionId: null,
+        flutterwaveCardToken: null,
+        billingAmount: null,
+        billingCurrency: null,
+        billingIncludedLogs: null,
         updatedAt: now,
       })
       .where(and(

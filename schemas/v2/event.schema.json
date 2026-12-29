@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://logged.oheo.site/schemas/v2/event.schema.json",
+  "title": "Logged v2 event",
+  "type": "object",
+  "required": ["level", "message"],
+  "properties": {
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "x-maxUtf8Bytes": 128, "description": "Optional stable event ID, unique within a project." },
+    "level": { "type": "string", "enum": ["log", "debug", "info", "success", "warn", "error"] },
+    "message": { "type": "string", "minLength": 1, "maxLength": 10240, "x-maxUtf8Bytes": 10240 },
+    "timestamp": { "type": "string", "format": "date-time", "description": "ISO-8601 timestamp; no more than 5 minutes in the future." },
+    "environment": { "type": ["string", "null"], "enum": ["development", "staging", "production", null] },
+    "source": { "type": ["string", "null"], "maxLength": 64, "x-maxUtf8Bytes": 64 },
+    "metadata": { "type": ["object", "null"], "additionalProperties": true, "x-maxSerializedUtf8Bytes": 51200 },
+    "tags": { "type": ["object", "null"], "additionalProperties": true, "x-maxSerializedUtf8Bytes": 16384 },
+    "contexts": { "type": ["object", "null"], "additionalProperties": true, "x-maxSerializedUtf8Bytes": 16384 },
+    "url": { "type": ["string", "null"], "maxLength": 2048, "x-maxUtf8Bytes": 2048 },
+    "pathname": { "type": ["string", "null"], "maxLength": 2048, "x-maxUtf8Bytes": 2048 },
+    "stack": { "type": ["string", "null"], "maxLength": 51200, "x-maxUtf8Bytes": 51200 },
+    "release": { "type": ["string", "null"], "maxLength": 256, "x-maxUtf8Bytes": 256 },
+    "serverName": { "type": ["string", "null"], "maxLength": 256, "x-maxUtf8Bytes": 256 },
+    "traceId": { "type": ["string", "null"], "maxLength": 256, "x-maxUtf8Bytes": 256 },
+    "spanId": { "type": ["string", "null"], "maxLength": 256, "x-maxUtf8Bytes": 256 },
+    "transaction": { "type": ["string", "null"], "maxLength": 256, "x-maxUtf8Bytes": 256 },
+    "exception": { "type": ["object", "null"], "additionalProperties": true, "x-maxSerializedUtf8Bytes": 51200 }
+  },
+  "additionalProperties": true
+}

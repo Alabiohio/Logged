@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://logged.oheo.site/schemas/v2/success-response.schema.json",
+  "title": "Logged v2 success response",
+  "oneOf": [
+    { "$ref": "#/$defs/single" },
+    { "$ref": "#/$defs/batch" }
+  ],
+  "$defs": {
+    "single": {
+      "type": "object",
+      "required": ["success", "id", "eventId", "accepted", "duplicate", "requestId"],
+      "properties": {
+        "success": { "const": true },
+        "id": { "type": "string" },
+        "eventId": { "type": "string" },
+        "accepted": { "const": true },
+        "duplicate": { "type": "boolean" },
+        "requestId": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "eventResult": {
+      "type": "object",
+      "required": ["index", "id", "eventId", "accepted", "duplicate"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "id": { "type": "string" },
+        "eventId": { "type": "string" },
+        "accepted": { "const": true },
+        "duplicate": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "rejectedEvent": {
+      "type": "object",
+      "required": ["index", "error"],
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "error": { "$ref": "error-response.schema.json#/$defs/error" }
+      },
+      "additionalProperties": false
+    },
+    "batch": {
+      "type": "object",
+      "required": ["success", "accepted", "queued", "rejected", "rejectedEvents", "events", "requestId"],
+      "properties": {
+        "success": { "const": true },
+        "accepted": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "queued": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "rejected": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "rejectedEvents": { "type": "array", "items": { "$ref": "#/$defs/rejectedEvent" } },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/eventResult" } },
+        "requestId": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

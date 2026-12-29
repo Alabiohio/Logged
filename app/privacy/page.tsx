@@ -69,7 +69,7 @@ export default function PrivacyPage() {
             <CreditCard className="h-5 w-5 text-primary" />
             <h2 className="mt-3 text-sm font-bold text-text">Zero Card Storage</h2>
             <p className="mt-1 text-xs leading-5 text-text-secondary">
-              Payment card data is processed directly by Paystack (PCI-DSS Level 1); we never store raw card numbers.
+              Card details are handled by the relevant payment provider and are not stored by Logged; we retain provider-issued tokens when needed for recurring charges.
             </p>
           </div>
 
@@ -165,8 +165,8 @@ export default function PrivacyPage() {
                 </p>
                 <ul className="mt-2 list-disc pl-6 space-y-1">
                   <li><strong>Billing Profiles:</strong> Billing classification (individual vs. company), full billing name, email, phone number, company name, Tax Identification Number (TIN / VAT), and billing address (street, city, region, postal code, and country).</li>
-                  <li><strong>Transaction Records:</strong> Prepaid wallet balances, transaction timestamps, debit amounts for log consumption units, Paystack customer codes, and provider reference IDs.</li>
-                  <li><strong>Payment Card Data:</strong> All payments are processed directly by <strong>Paystack</strong>. Sensitive credit/debit card numbers, CVVs, and banking credentials are handled exclusively by Paystack in accordance with PCI-DSS Level 1 standards and are <em>never</em> received, logged, or stored on Logged servers.</li>
+                  <li><strong>Transaction Records:</strong> Prepaid wallet balances, transaction timestamps, debit amounts for log consumption units, payment-provider customer and subscription identifiers, tokenized payment authorizations, and provider reference IDs.</li>
+                  <li><strong>Payment Card Data:</strong> New payments are processed by <strong>Flutterwave</strong>; existing Paystack subscriptions remain processed by <strong>Paystack</strong> until expiry. Card numbers, CVVs, and banking credentials are entered with and handled by the applicable payment provider, not stored by Logged. Logged stores provider-issued authorization tokens when needed for recurring charges.</li>
                 </ul>
               </div>
 
@@ -287,8 +287,8 @@ export default function PrivacyPage() {
               <div className="space-y-3 mt-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between rounded-xl border border-border bg-background-secondary/40 p-4">
                   <div>
-                    <span className="font-bold text-text">Paystack</span>
-                    <p className="text-xs text-text-muted">Payment gateway, subscription recurring billing, and prepaid wallet settlements.</p>
+                    <span className="font-bold text-text">Flutterwave and Paystack</span>
+                    <p className="text-xs text-text-muted">Payment gateway, subscription recurring billing, and prepaid wallet settlements. Paystack is retained for existing subscriptions.</p>
                   </div>
                   <span className="mt-2 sm:mt-0 text-xs font-mono text-text-secondary">PCI-DSS Level 1</span>
                 </div>

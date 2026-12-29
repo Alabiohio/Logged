@@ -1,4 +1,4 @@
-import { LogLevel, LogMetadata, LoggedConfig, LogPayload, TableData } from "./types";
+import type { LogLevel, LogMetadata, LoggedConfig, LogPayload, TableData } from "./types";
 import { Transport } from "./transport";
 import { setupAutoCapture } from "./browser/auto";
 import { setupConsoleCapture } from "./browser/console";
@@ -17,20 +17,26 @@ export class Logged {
     this.transport = new Transport(config);
   }
 
+  get debugEnabled(): boolean {
+    return this.config.debug === true;
+  }
+
   private send(level: LogLevel, message: string, metadata?: LogMetadata) {
     if (!this.config.apiKey) return;
 
-    const payload: LogPayload = {
+    this.logEvent({
       level,
       message,
-    };
+      ...(metadata ? { metadata } : {}),
+    });
+  }
 
-    if (metadata) {
-      payload.metadata = metadata;
-    }
-
-    // Fire and forget
-    this.transport.send(payload);
+  logEvent(payload: LogPayload): void {
+    if (!this.config.apiKey) return;
+    this.transport.send({
+      ...payload,
+      environment: payload.environment ?? this.config.environment,
+    });
   }
 
   log(message: string, metadata?: LogMetadata) {
@@ -102,7 +108,7 @@ export class Logged {
       payload.metadata = combinedMetadata;
     }
 
-    this.transport.send(payload);
+    this.logEvent(payload);
   }
 
   auto() {
@@ -131,5 +137,15 @@ export class Logged {
       this.cleanupConsoleCapture();
       this.cleanupConsoleCapture = undefined;
     }
+  }
+
+  flush(): Promise<void> {
+    return this.transport.flush();
+  }
+
+  async close(): Promise<void> {
+    this.stopAutoCapture();
+    this.stopConsoleInterception();
+    await this.transport.close();
   }
 }

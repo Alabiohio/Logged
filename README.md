@@ -27,7 +27,7 @@ Useful links: [Dashboard](https://logged.oheo.site/dashboard) · [Quick start](h
 1. Create an account at [logged.oheo.site](https://logged.oheo.site).
 2. Verify your email address and open the dashboard.
 3. Create a project.
-4. Create or regenerate an API key for the target environment under the project settings.
+4. Create or regenerate a server API key for trusted server integrations. For browser applications, create a restricted browser ingestion credential under project settings.
 5. Install the SDK:
 
    ```bash
@@ -47,11 +47,19 @@ Useful links: [Dashboard](https://logged.oheo.site/dashboard) · [Quick start](h
    logger.info("Application started");
    ```
 
+   This example is for trusted server-side code. Browser applications must
+   use a restricted browser ingestion credential instead of a server project
+   API key.
+
 Open the project logs in the dashboard to inspect the event.
 
 ## SDK
 
-The package is published as `@oheoco/logged` and includes CommonJS, ES module, TypeScript declaration, and browser-global builds.
+The JavaScript package is published as `@oheoco/logged` and includes CommonJS,
+ES module, TypeScript declaration, and browser-global builds. Source packages
+for [Python](packages/python/README.md) and [Go](packages/go/README.md) are
+available in the repository but are not published yet. See the [SDK
+compatibility matrix](docs/sdk-compatibility.md) for verified support status.
 
 ### Installation
 
@@ -60,6 +68,10 @@ npm install @oheoco/logged
 ```
 
 ### Manual logging
+
+The following examples use a server project key and should run only in a
+trusted server environment. Browser examples use a separate restricted
+credential below.
 
 ```typescript
 import { Logged } from "@oheoco/logged";
@@ -136,25 +148,39 @@ This feature is browser-only. Server-side console methods are not modified.
 | `environment` | No | Environment label such as `development`, `staging`, or `production`. |
 | `debug` | No | Prints SDK transport errors to the console when enabled. |
 
-The SDK currently sends to `https://logged.oheo.site/api/v1/logs` and does not expose a custom `baseUrl` option.
+The SDK defaults to the v1 endpoint for compatibility. Set `apiVersion: "v2"`
+for the v2 contract; `baseUrl` can point at a self-hosted instance or local
+development server. Restricted `lgbr_` browser credentials select v2
+automatically.
 
 ### Browser script tag
 
 The browser bundle is available from jsDelivr:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"></script>
-<script>
-  const logger = new Logged({
-    apiKey: "YOUR_PROJECT_API_KEY",
-    environment: "production",
-  });
-
-  logger.info("Page loaded");
-</script>
+<script
+  src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"
+  data-api-key="YOUR_BROWSER_INGESTION_KEY"
+  data-api-version="v2"
+  data-environment="production"
+  data-console="false"
+></script>
 ```
 
-The bundle exposes `window.Logged` and `window.logged`.
+The bundle exposes `window.Logged` and `window.logged`. Create the restricted
+browser ingestion credential in the project dashboard and allowlist the page's
+exact origin. Browser credentials are public identifiers limited by
+environment, request rate, and daily event quota; never use a server project
+API key in browser code.
+
+### Python SDK (v2 preview)
+
+A Python client is available from the source tree under [`packages/python`](packages/python).
+It supports sync/async logging, bounded batching, retries, flush/close, exception
+capture, and custom/self-hosted API URLs. The package is not published yet;
+install it from a repository checkout with `python -m pip install -e packages/python`.
+See its [Python SDK guide](packages/python/README.md) and Django, Flask, and
+FastAPI examples.
 
 ## REST API
 
@@ -286,14 +312,15 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 
 `DATABASE_URL` is used by Neon and Drizzle. `APP_URL` is used for server-generated links, while `NEXT_PUBLIC_APP_URL` is used by the Next.js metadata and client-visible configuration.
 
-For Paystack, configure each plan's code in the server environment using its internal plan name:
+For Flutterwave, configure its API credentials and each payment plan ID using the plan's internal name:
 
 ```dotenv
-PAYSTACK_SECRET_KEY=...
-PAYSTACK_PLAN_CODE_PLUS=...
+FLUTTERWAVE_SECRET_KEY=...
+FLUTTERWAVE_SECRET_HASH=...
+FLUTTERWAVE_PLAN_ID_PLUS=...
 ```
 
-The plan code is read only from the server environment, so configure separate values for local development, preview, and production. For another plan named `team_yearly`, use `PAYSTACK_PLAN_CODE_TEAM_YEARLY`. Do not prefix these variables with `NEXT_PUBLIC_`.
+Current USD pricing is Free at $0, Plus at $4.85/month for 50,000 logs, and PAYG at $0.45 per 10,000 logs. Configure the explicit `FLUTTERWAVE_PLAN_ID_PLUS` with the matching USD Flutterwave plan; an unsuffixed legacy plan ID is not used. Configure separate values for local development, preview, and production. For another plan named `team_yearly`, use `FLUTTERWAVE_PLAN_ID_TEAM_YEARLY`. Do not prefix these variables with `NEXT_PUBLIC_`. Existing Paystack subscriptions and NGN wallet balances remain in NGN; keep Paystack credentials and plan IDs until those subscriptions expire.
 
 #### Optional authentication providers
 
@@ -345,6 +372,10 @@ npx drizzle-kit migrate
 ```
 
 The Drizzle configuration loads `.env.local` automatically.
+
+#### V2 migration safety
+
+Follow the [V2 migration and rollback procedure](docs/v2-migration-safety.md) before applying any v2 schema change. Local and preview deployments must use the Neon `v2` branch; production must keep its existing `DATABASE_URL` until a migration is explicitly approved.
 
 ### Run the application
 
@@ -412,8 +443,8 @@ The SDK has no runtime dependencies. Its transport uses the platform `fetch` API
 
 - Treat project API keys as credentials. Never commit them to source control.
 - Prefer server-side environment variables for server applications.
-- Browser applications require a client-visible key; use a key scoped to the appropriate project and environment, and do not treat it as a server secret.
-- Use `ALLOWED_LOG_ORIGINS` to restrict browser ingestion origins in production.
+- Browser applications use a separate `lgbr_` ingestion credential scoped to one project, environment, and exact origin allowlist.
+- `ALLOWED_LOG_ORIGINS` remains a legacy server-key CORS setting; v2 browser credentials enforce their own origin allowlists.
 - Avoid placing passwords, access tokens, or other sensitive secrets in log metadata.
 - Error capture and ingestion are best-effort. Enable SDK `debug` mode while diagnosing transport failures.
 
@@ -552,29 +583,32 @@ This feature is browser-only. Server-side console methods are not modified.
 
 | Option | Required | Description |
 | --- | --- | --- |
-| `apiKey` | Yes | Project API key used for ingestion. |
+| `apiKey` | Yes | Server project API key or restricted browser ingestion credential. |
+| `apiVersion` | No | `v1` by default; `v2` selects the v2 endpoint. Browser credentials require v2. |
+| `baseUrl` | No | API host or path prefix; defaults to the hosted service. |
 | `environment` | No | Environment label such as `development`, `staging`, or `production`. |
 | `debug` | No | Prints SDK transport errors to the console when enabled. |
 
-The SDK currently sends to `https://logged.oheo.site/api/v1/logs` and does not expose a custom `baseUrl` option.
+The SDK defaults to the v1 endpoint for compatibility. Set `apiVersion: "v2"`
+for v2; `baseUrl` supports local and self-hosted instances.
 
 ### Browser script tag
 
 The browser bundle is available from jsDelivr:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"></script>
-<script>
-  const logger = new Logged({
-    apiKey: "YOUR_PROJECT_API_KEY",
-    environment: "production",
-  });
-
-  logger.info("Page loaded");
-</script>
+<script
+  src="https://cdn.jsdelivr.net/npm/@oheoco/logged/dist/logged.global.js"
+  data-api-key="YOUR_BROWSER_INGESTION_KEY"
+  data-api-version="v2"
+  data-environment="production"
+  data-console="false"
+></script>
 ```
 
-The bundle exposes `window.Logged` and `window.logged`.
+The bundle exposes `window.Logged` and `window.logged`. Use a restricted
+browser credential from the project dashboard and allowlist this page's exact
+origin. Never expose a server project API key in browser code.
 
 ## REST API
 
@@ -706,14 +740,15 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 
 `DATABASE_URL` is used by Neon and Drizzle. `APP_URL` is used for server-generated links, while `NEXT_PUBLIC_APP_URL` is used by the Next.js metadata and client-visible configuration.
 
-For Paystack, configure each plan's code in the server environment using its internal plan name:
+For Flutterwave, configure its API credentials and each payment plan ID using the plan's internal name:
 
 ```dotenv
-PAYSTACK_SECRET_KEY=...
-PAYSTACK_PLAN_CODE_PLUS=...
+FLUTTERWAVE_SECRET_KEY=...
+FLUTTERWAVE_SECRET_HASH=...
+FLUTTERWAVE_PLAN_ID_PLUS=...
 ```
 
-The plan code is read only from the server environment, so configure separate values for local development, preview, and production. For another plan named `team_yearly`, use `PAYSTACK_PLAN_CODE_TEAM_YEARLY`. Do not prefix these variables with `NEXT_PUBLIC_`.
+Current USD pricing is Free at $0, Plus at $4.85/month for 50,000 logs, and PAYG at $0.45 per 10,000 logs. Configure the explicit `FLUTTERWAVE_PLAN_ID_PLUS` with the matching USD Flutterwave plan; an unsuffixed legacy plan ID is not used. Configure separate values for local development, preview, and production. For another plan named `team_yearly`, use `FLUTTERWAVE_PLAN_ID_TEAM_YEARLY`. Do not prefix these variables with `NEXT_PUBLIC_`. Existing Paystack subscriptions and NGN wallet balances remain in NGN; keep Paystack credentials and plan IDs until those subscriptions expire.
 
 #### Optional authentication providers
 

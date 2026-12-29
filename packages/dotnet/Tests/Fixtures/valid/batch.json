@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "eventId": "evt_batch_01", "level": "info", "message": "Checkout started" },
+    { "eventId": "evt_batch_02", "level": "success", "message": "Checkout completed" }
+  ]
+}

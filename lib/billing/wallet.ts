@@ -2,28 +2,24 @@ import { db } from "@/lib/db";
 import { walletAccounts, walletTransactions } from "@/db/schema";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
-import { getBillingConfig } from "./config";
+import { getUserBillingCurrency } from "./config";
+import { toWalletAmountUnits } from "./wallet-amounts";
 
-export async function getOrCreateWallet(userId: string) {
-  const config = await getBillingConfig();
+export async function getOrCreateWallet(userId: string, currency?: string) {
+  const walletCurrency = (currency ?? await getUserBillingCurrency(userId)).toUpperCase();
   const existing = await db
     .select()
     .from(walletAccounts)
-    .where(eq(walletAccounts.userId, userId))
+    .where(and(eq(walletAccounts.userId, userId), eq(walletAccounts.currency, walletCurrency)))
     .limit(1);
 
-  if (existing[0]) {
-    if (existing[0].currency !== config.wallet.currency) {
-      throw new Error("Wallet currency differs from the configured billing currency.");
-    }
-    return existing[0];
-  }
+  if (existing[0]) return existing[0];
 
   const wallet = {
     id: uuidv4(),
     userId,
     balance: 0,
-    currency: config.wallet.currency,
+    currency: walletCurrency,
     status: "active",
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -36,7 +32,7 @@ export async function getOrCreateWallet(userId: string) {
     const recheck = await db
       .select()
       .from(walletAccounts)
-      .where(eq(walletAccounts.userId, userId))
+      .where(and(eq(walletAccounts.userId, userId), eq(walletAccounts.currency, walletCurrency)))
       .limit(1);
     if (recheck[0]) return recheck[0];
     throw new Error("Unable to create wallet");
@@ -46,14 +42,20 @@ export async function getOrCreateWallet(userId: string) {
 export async function creditWalletDeposit(params: {
   userId: string;
   amount: number;
+  currency?: string;
+  provider: string;
   providerReference: string;
   idempotencyKey: string;
 }) {
-  if (!Number.isInteger(params.amount) || params.amount <= 0) {
-    throw new Error("Deposit amount must be a positive integer");
+  if (!Number.isFinite(params.amount) || params.amount <= 0) {
+    throw new Error("Deposit amount must be a positive currency amount");
   }
 
-  const wallet = await getOrCreateWallet(params.userId);
+  const wallet = await getOrCreateWallet(params.userId, params.currency);
+  const amountUnits = toWalletAmountUnits(params.amount, wallet.currency);
+  if (amountUnits <= 0) {
+    throw new Error("Deposit amount must be at least one wallet accounting unit.");
+  }
   return db.transaction(async (tx) => {
     const existing = await tx
       .select()
@@ -64,7 +66,7 @@ export async function creditWalletDeposit(params: {
 
     const updated = await tx
       .update(walletAccounts)
-      .set({ balance: sql`${walletAccounts.balance} + ${params.amount}`, updatedAt: new Date() })
+      .set({ balance: sql`${walletAccounts.balance} + ${amountUnits}`, updatedAt: new Date() })
       .where(eq(walletAccounts.id, wallet.id))
       .returning();
     if (!updated[0]) throw new Error("Unable to credit wallet");
@@ -74,12 +76,12 @@ export async function creditWalletDeposit(params: {
       walletId: wallet.id,
       userId: params.userId,
       type: "deposit",
-      amount: params.amount,
-      balanceBefore: updated[0].balance - params.amount,
+      amount: amountUnits,
+      balanceBefore: updated[0].balance - amountUnits,
       balanceAfter: updated[0].balance,
       currency: wallet.currency,
       status: "completed",
-      provider: "paystack",
+      provider: params.provider,
       providerReference: params.providerReference,
       idempotencyKey: params.idempotencyKey,
       metadata: null,
@@ -94,12 +96,16 @@ export async function debitWalletForPaygUnit(params: {
   userId: string;
   idempotencyKey: string;
   amount: number;
+  currency?: string;
 }) {
-  const amount = params.amount;
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new Error("PAYG debit amount must be a positive whole number.");
+  if (!Number.isFinite(params.amount) || params.amount <= 0) {
+    throw new Error("PAYG debit amount must be a positive currency amount.");
   }
-  const wallet = await getOrCreateWallet(params.userId);
+  const wallet = await getOrCreateWallet(params.userId, params.currency);
+  const amount = toWalletAmountUnits(params.amount, wallet.currency);
+  if (amount <= 0) {
+    throw new Error("PAYG debit must be at least one wallet accounting unit.");
+  }
   return db.transaction(async (tx) => {
     const existing = await tx
       .select()

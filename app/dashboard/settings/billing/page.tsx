@@ -58,6 +58,7 @@ interface SubscriptionInfo {
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  paymentProvider: string;
   paystackCustomerCode: string | null;
 }
 
@@ -80,6 +81,7 @@ interface PaygAccrual {
   billableUnits: number;
   estimatedAmount: number;
   currency: string;
+  pricePerUnit?: number;
 }
 
 interface PaygInfo {
@@ -115,7 +117,7 @@ interface WalletInfo {
 
 interface BillingHistoryTransaction {
   id: string;
-  kind: "wallet" | "subscription";
+  kind: "wallet" | "subscription" | "refund";
   type: string;
   amount: number;
   currency: string;
@@ -150,6 +152,16 @@ function formatCurrency(amount: number, currency: string, isMinorUnit = false): 
     return formatter.format(amount / divisor);
   } catch {
     return null;
+  }
+}
+
+function hasCurrencyPrecision(amount: number, currency: string): boolean {
+  try {
+    const digits = new Intl.NumberFormat("en", { style: "currency", currency })
+      .resolvedOptions().maximumFractionDigits ?? 2;
+    return Number.isFinite(amount) && Number.isSafeInteger(amount * 10 ** digits);
+  } catch {
+    return false;
   }
 }
 
@@ -272,7 +284,7 @@ export default function BillingPage() {
       queueBillingAction("deposit", amount);
       return;
     }
-    if (!wallet || !Number.isSafeInteger(amount) || amount < wallet.minimumDeposit) {
+    if (!wallet || !hasCurrencyPrecision(amount, wallet.currency) || amount < wallet.minimumDeposit) {
       setError(
         wallet
           ? `Deposit amount must be at least ${wallet.currency} ${wallet.minimumDeposit.toLocaleString()}.`
@@ -310,19 +322,25 @@ export default function BillingPage() {
     void Promise.resolve().then(fetchBilling);
   }, [fetchBilling]);
 
-  // Auto-verify payment when Paystack redirects back with ?reference= or ?trxref=
+  // Verify the transaction identifier returned by the configured payment provider.
   const searchParams = useSearchParams();
   useEffect(() => {
     const reference = searchParams.get("reference") || searchParams.get("trxref");
+    const transactionId = searchParams.get("transaction_id");
+    const provider = searchParams.get("provider");
     const checkout = searchParams.get("checkout");
     const walletDeposit = searchParams.get("wallet") === "success";
-    if (!reference && checkout !== "success" && !walletDeposit) return;
+    if (!reference && !transactionId && checkout !== "success" && !walletDeposit) return;
 
     const verifyPayment = async () => {
       let verificationError: string | null = null;
-      if (reference) {
+      if (reference || transactionId) {
         try {
-          const res = await fetch(`/api/billing/verify?reference=${reference}`);
+          const query = new URLSearchParams({
+            ...(transactionId ? { transaction_id: transactionId } : { reference: reference! }),
+            ...(provider ? { provider } : {}),
+          });
+          const res = await fetch(`/api/billing/verify?${query.toString()}`);
           const json = await res.json();
           if (res.ok && json.success) {
             setSuccess(json.type === "wallet_deposit"
@@ -342,16 +360,19 @@ export default function BillingPage() {
       // Always refresh billing data after returning from checkout
       await fetchBilling();
       if (verificationError) setError(verificationError);
+      else {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("reference");
+        url.searchParams.delete("trxref");
+        url.searchParams.delete("transaction_id");
+        url.searchParams.delete("provider");
+        url.searchParams.delete("checkout");
+        url.searchParams.delete("wallet");
+        window.history.replaceState({}, "", url.toString());
+      }
     };
 
     void verifyPayment();
-    // Remove query params from URL without triggering a reload
-    const url = new URL(window.location.href);
-    url.searchParams.delete("reference");
-    url.searchParams.delete("trxref");
-    url.searchParams.delete("checkout");
-    url.searchParams.delete("wallet");
-    window.history.replaceState({}, "", url.toString());
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -681,7 +702,7 @@ export default function BillingPage() {
           <div className="text-left sm:text-right">
             <p className="text-xs text-text-muted">Available balance</p>
             <p className="text-xl font-black text-text">
-              {wallet ? `${wallet.currency} ${wallet.balance.toLocaleString()}` : "Unavailable"}
+              {wallet ? formatCurrency(wallet.balance, wallet.currency) ?? "Unavailable" : "Unavailable"}
             </p>
           </div>
         </div>
@@ -689,7 +710,7 @@ export default function BillingPage() {
           <input
             type="number"
             min={minimumDeposit ?? undefined}
-            step="1"
+            step="0.01"
             value={depositAmount}
             onChange={(event) => setDepositAmount(event.target.value)}
             className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm font-mono text-text outline-none focus:border-primary sm:w-40"
@@ -720,14 +741,21 @@ export default function BillingPage() {
               {billingTransactions.slice(0, 5).map((transaction) => (
                 <div key={transaction.id} className="flex items-center justify-between text-xs">
                   <span className="text-text-secondary">
-                    {transaction.kind === "subscription"
-                    ? "Subscription payment"
-                      : transaction.type === "deposit"
-                        ? "Wallet deposit"
-                        : "PAYG usage"}
+                    {transaction.kind === "refund"
+                      ? "Subscription refund"
+                      : transaction.kind === "subscription"
+                        ? "Subscription payment"
+                        : transaction.type === "deposit"
+                          ? "Wallet deposit"
+                          : transaction.type === "refund"
+                            ? "Wallet refund"
+                            : transaction.type === "refund_reversal"
+                              ? "Wallet refund reversal"
+                              : "PAYG usage"}
                   </span>
                   <span className={transaction.amount >= 0 ? "font-mono font-bold text-success" : "font-mono font-bold text-text"}>
-                    {transaction.amount >= 0 ? "+" : ""}{transaction.currency} {Math.abs(transaction.amount).toLocaleString()}
+                    {transaction.amount >= 0 ? "+" : ""}
+                    {formatCurrency(Math.abs(transaction.amount), transaction.currency) ?? `${transaction.currency} ${Math.abs(transaction.amount).toLocaleString()}`}
                   </span>
                 </div>
               ))}
@@ -867,43 +895,45 @@ export default function BillingPage() {
               <h2 className="text-sm font-bold text-text">Subscription auto-renew</h2>
               <p className="mt-1 text-xs text-text-secondary">
                 {sub.cancelAtPeriodEnd
-                  ? `Auto-renew is off${sub.currentPeriodEnd ? ` — your plan ends ${new Date(sub.currentPeriodEnd).toLocaleDateString()}` : ""}.`
+                  ? `Auto-renew is off${sub.currentPeriodEnd ? ` — your plan ends ${new Date(sub.currentPeriodEnd).toLocaleDateString()}` : ""}.${sub.paymentProvider === "flutterwave" ? " Start a new subscription to renew after this period." : ""}`
                   : "Auto-renew is on. Your plan will renew at the end of the current billing period."}
               </p>
             </div>
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-semibold text-text-secondary">
-                {sub.cancelAtPeriodEnd ? "Off" : "On"}
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={!sub.cancelAtPeriodEnd}
-                aria-label="Auto-renew"
-                onClick={() => {
-                  if (sub.cancelAtPeriodEnd) {
-                    void handleEnableAutoRenew();
-                  } else {
-                    setShowCancelModal(true);
-                  }
-                }}
-                disabled={actionLoading}
-                aria-busy={actionLoading}
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition disabled:cursor-wait disabled:opacity-60 ${
-                  sub.cancelAtPeriodEnd ? "bg-border" : "bg-primary"
-                }`}
-              >
-                <span
-                  className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white text-primary shadow transition-transform ${
-                    sub.cancelAtPeriodEnd ? "translate-x-1" : "translate-x-6"
+            {!(sub.paymentProvider === "flutterwave" && sub.cancelAtPeriodEnd) && (
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-semibold text-text-secondary">
+                  {sub.cancelAtPeriodEnd ? "Off" : "On"}
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!sub.cancelAtPeriodEnd}
+                  aria-label="Auto-renew"
+                  onClick={() => {
+                    if (sub.cancelAtPeriodEnd) {
+                      void handleEnableAutoRenew();
+                    } else {
+                      setShowCancelModal(true);
+                    }
+                  }}
+                  disabled={actionLoading}
+                  aria-busy={actionLoading}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition disabled:cursor-wait disabled:opacity-60 ${
+                    sub.cancelAtPeriodEnd ? "bg-border" : "bg-primary"
                   }`}
                 >
-                  {actionLoading && (
-                    <Cardio size="16" color="currentColor" speed="1.5" stroke="3" bgOpacity="0.1" />
-                  )}
-                </span>
-              </button>
-            </div>
+                  <span
+                    className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white text-primary shadow transition-transform ${
+                      sub.cancelAtPeriodEnd ? "translate-x-1" : "translate-x-6"
+                    }`}
+                  >
+                    {actionLoading && (
+                      <Cardio size="16" color="currentColor" speed="1.5" stroke="3" bgOpacity="0.1" />
+                    )}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}

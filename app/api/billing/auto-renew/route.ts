@@ -13,6 +13,7 @@ import { db } from "@/lib/db";
 import { subscriptions } from "@/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import { PaystackError } from "@/lib/paystack/client";
+import { FlutterwaveError } from "@/lib/flutterwave/client";
 
 export async function PATCH(request: Request) {
   const session = await auth.api.getSession({
@@ -55,9 +56,12 @@ export async function PATCH(request: Request) {
     }
 
     const subscription = subWithPlan.subscription;
-    let paystackSubscriptionCode = subscription.paystackSubscriptionCode;
+    const providerName = subscription.paymentProvider || "paystack";
+    let subscriptionCode = providerName === "flutterwave"
+      ? subscription.flutterwaveSubscriptionId
+      : subscription.paystackSubscriptionCode;
 
-    if (!paystackSubscriptionCode) {
+    if (!subscriptionCode && providerName === "paystack") {
       const customerCode = subscription.paystackCustomerCode;
       const planCode = getPaystackPlanCode(subWithPlan.plan.name);
       if (!customerCode || !planCode) {
@@ -79,19 +83,26 @@ export async function PATCH(request: Request) {
         );
       }
 
-      paystackSubscriptionCode = providerSubscription.subscription_code;
+      subscriptionCode = providerSubscription.subscription_code;
       await db
         .update(subscriptions)
-        .set({ paystackSubscriptionCode, updatedAt: new Date() })
+        .set({ paystackSubscriptionCode: subscriptionCode, updatedAt: new Date() })
         .where(and(
           eq(subscriptions.id, subscription.id),
           isNull(subscriptions.paystackSubscriptionCode),
         ));
     }
 
+    if (!subscriptionCode) {
+      return NextResponse.json(
+        { error: `${providerName} subscription details are missing. Please contact support.` },
+        { status: 409 }
+      );
+    }
+
+    const provider = await getPaymentProvider(providerName);
     if (!body.enabled) {
-      const provider = await getPaymentProvider();
-      const disabled = await provider.setSubscriptionAutoRenew(paystackSubscriptionCode, false);
+      const disabled = await provider.setSubscriptionAutoRenew(subscriptionCode, false);
       if (!disabled) {
         return NextResponse.json(
           { error: `${provider.name} could not turn off auto-renew. Please try again.` },
@@ -118,8 +129,7 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const provider = await getPaymentProvider();
-    const enabled = await provider.setSubscriptionAutoRenew(paystackSubscriptionCode, true);
+    const enabled = await provider.setSubscriptionAutoRenew(subscriptionCode, true);
     if (!enabled) {
       return NextResponse.json(
         { error: `${provider.name} could not enable subscription renewal. Please try again.` },
@@ -146,6 +156,12 @@ export async function PATCH(request: Request) {
         {
           error: "This subscription has already been cancelled. You can subscribe again after your current billing period ends.",
         },
+        { status: 409 }
+      );
+    }
+    if (error instanceof FlutterwaveError && error.message.toLowerCase().includes("cannot be reactivated")) {
+      return NextResponse.json(
+        { error: "This Flutterwave subscription has been cancelled and cannot be reactivated. Subscribe again after the current billing period ends." },
         { status: 409 }
       );
     }

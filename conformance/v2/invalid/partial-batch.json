@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "eventId": "evt_partial_01", "level": "info", "message": "Valid event" },
+    { "eventId": "evt_partial_02", "level": "critical", "message": "Invalid level" }
+  ]
+}

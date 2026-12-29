@@ -3,13 +3,14 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { getUserLimits } from "@/lib/billing/entitlements";
 import { getPaygAccrual, syncUserUsage } from "@/lib/billing/usage";
-import { getBillingConfig } from "@/lib/billing/config";
+import { getBillingConfig, getMinimumWalletDeposit } from "@/lib/billing/config";
 import { db } from "@/lib/db";
 import { userBillingPreferences } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getOrCreateWallet } from "@/lib/billing/wallet";
 import { ensureUserBillingPreferences } from "@/lib/billing/preferences";
 import { billingProfileUrl, getBillingProfile, isBillingProfileComplete } from "@/lib/billing/profile";
+import { toWalletAmountUnits } from "@/lib/billing/wallet-amounts";
 
 export async function GET() {
   const session = await auth.api.getSession({
@@ -31,6 +32,7 @@ export async function GET() {
       getBillingConfig(),
       getBillingProfile(userId),
     ]);
+    const wallet = await getOrCreateWallet(userId, accrual.currency);
 
     return NextResponse.json({
       enabled: limits.paygEnabled,
@@ -39,11 +41,11 @@ export async function GET() {
       billableUnits: accrual.billableUnits,
       estimatedAmount: accrual.estimatedAmount,
       currency: accrual.currency,
-      minimumDeposit: config.wallet.minimumDeposit,
+      minimumDeposit: getMinimumWalletDeposit(config, wallet.currency),
       billingProfileComplete: isBillingProfileComplete(billingProfile),
       rate: {
         logsPerUnit: config.payg.logsPerUnit,
-        pricePerUnit: config.payg.pricePerUnit,
+        pricePerUnit: accrual.pricePerUnit,
       },
     });
   } catch (error) {
@@ -91,12 +93,19 @@ export async function PATCH(request: Request) {
         );
       }
       if (body.paygEnabled) {
-        const wallet = await getOrCreateWallet(userId);
-        const config = await getBillingConfig();
-        if (wallet.status !== "active" || wallet.balance < config.wallet.minimumDeposit) {
+        const [accrual, config] = await Promise.all([
+          getPaygAccrual(userId),
+          getBillingConfig(),
+        ]);
+        const wallet = await getOrCreateWallet(userId, accrual.currency);
+        const minimumDeposit = getMinimumWalletDeposit(config, wallet.currency);
+        if (
+          wallet.status !== "active" ||
+          wallet.balance < toWalletAmountUnits(minimumDeposit, wallet.currency)
+        ) {
           return NextResponse.json(
             {
-              error: `Deposit at least ${config.wallet.currency} ${config.wallet.minimumDeposit.toLocaleString()} to enable PAYG.`,
+              error: `Deposit at least ${wallet.currency} ${minimumDeposit.toLocaleString()} to enable PAYG.`,
             },
             { status: 403 }
           );
@@ -124,11 +133,12 @@ export async function PATCH(request: Request) {
       .set(updateData)
       .where(eq(userBillingPreferences.userId, preferences.userId));
 
-    const [limits, accrual, config] = await Promise.all([
+    const [limits, accrual] = await Promise.all([
       getUserLimits(userId),
       getPaygAccrual(userId),
-      getBillingConfig(),
     ]);
+    const config = await getBillingConfig();
+    const wallet = await getOrCreateWallet(userId, accrual.currency);
 
     return NextResponse.json({
       success: true,
@@ -138,10 +148,10 @@ export async function PATCH(request: Request) {
       billableUnits: accrual.billableUnits,
       estimatedAmount: accrual.estimatedAmount,
       currency: accrual.currency,
-      minimumDeposit: config.wallet.minimumDeposit,
+      minimumDeposit: getMinimumWalletDeposit(config, wallet.currency),
       rate: {
         logsPerUnit: config.payg.logsPerUnit,
-        pricePerUnit: config.payg.pricePerUnit,
+        pricePerUnit: accrual.pricePerUnit,
       },
     });
   } catch (error) {

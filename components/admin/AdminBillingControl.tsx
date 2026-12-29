@@ -13,6 +13,7 @@ interface AdminBillingSettings {
   walletCurrency: string | null;
   minimumWalletDeposit: number | null;
   providerCredentialConfigured: boolean;
+  providerCredentialName: string;
   configurationIssues: string[];
   billingReady: boolean;
   readinessIssue: string | null;
@@ -99,8 +100,16 @@ export default function AdminBillingControl() {
       setError("Enter a supported three-letter wallet currency code.");
       return;
     }
-    if (Object.values(values).some((value) => !Number.isSafeInteger(value) || value <= 0)) {
-      setError("Enter a positive whole-number value for each payment setting.");
+    if (
+      !Number.isSafeInteger(values.paygLogsPerUnit) ||
+      values.paygLogsPerUnit <= 0 ||
+      !Number.isFinite(values.paygPricePerUnit) ||
+      values.paygPricePerUnit <= 0 ||
+      !Number.isSafeInteger(values.paygPricePerUnit * 100) ||
+      !Number.isSafeInteger(values.minimumWalletDeposit) ||
+      values.minimumWalletDeposit <= 0
+    ) {
+      setError("Enter positive amounts and a whole-number PAYG log unit.");
       return;
     }
     void updateSettings({ ...values, walletCurrency: form.walletCurrency.trim().toUpperCase() });
@@ -178,17 +187,37 @@ export default function AdminBillingControl() {
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-sm font-bold text-text">Implemented payment provider</h3>
+        <h3 className="text-sm font-bold text-text">Payment provider for new checkouts</h3>
         <p className="text-xs text-text-secondary">
           Only implemented providers are selectable. Provider secret keys stay in deployment environment variables.
         </p>
         <div className="flex flex-col justify-between gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4 sm:flex-row sm:items-center">
           <div>
-            <p className="text-sm font-bold text-text">Paystack</p>
+            <p className="text-sm font-bold text-text">Current: {settings?.paymentProvider || "Flutterwave"}</p>
             <p className="text-xs text-text-secondary">
               {settings?.providerCredentialConfigured
                 ? "Deployment credential is configured."
-                : "PAYSTACK_SECRET_KEY is missing from the deployment environment."}
+                : `${settings?.providerCredentialName || "FLW_SECRET_KEY"} is missing from the deployment environment.`}
+            </p>
+          </div>
+          {settings?.paymentProvider === "flutterwave" ? (
+            <span className="text-xs font-semibold text-success">Currently selected</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void updateSettings({ paymentProvider: "flutterwave" })}
+              disabled={saving}
+              className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-text hover:border-primary disabled:opacity-50"
+            >
+              Select Flutterwave
+            </button>
+          )}
+        </div>
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-background/30 p-4 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-sm font-bold text-text">Paystack (existing subscribers)</p>
+            <p className="text-xs text-text-secondary">
+              Existing Paystack subscriptions continue renewing through Paystack until canceled or expired. New checkouts use the selected provider.
             </p>
           </div>
           {settings?.paymentProvider === "paystack" ? (
@@ -229,8 +258,8 @@ export default function AdminBillingControl() {
             Price per PAYG unit
             <input
               type="number"
-              min="1"
-              step="1"
+              min="0.01"
+              step="0.01"
               value={form.paygPricePerUnit}
               onChange={(event) => setForm((current) => ({ ...current, paygPricePerUnit: event.target.value }))}
               className={inputClassName}

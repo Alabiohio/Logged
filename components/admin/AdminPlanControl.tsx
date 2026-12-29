@@ -19,8 +19,9 @@ interface BillingPlan {
   includedLogs: number;
   projectLimit: number;
   retentionDays: number;
-  paystackPlanCodeConfigured: boolean;
-  paystackPlanCodeEnvName: string;
+  paymentPlanConfigured: boolean;
+  paymentPlanEnvName: string;
+  paymentProviderName: string;
 }
 
 interface PlanDraft {
@@ -205,7 +206,7 @@ export default function AdminPlanControl() {
         <div>
           <h2 className="text-lg font-black tracking-tight text-text">Plan configuration</h2>
           <p className="text-xs text-text-secondary">
-            Configure plan offers and their availability. Prices use the currency&apos;s smallest unit. Paystack plan codes are configured per environment as <code>PAYSTACK_PLAN_CODE_&lt;PLAN_NAME&gt;</code>.
+            Configure plan offers and their availability. Prices use the currency&apos;s smallest unit. Provider payment plan IDs are configured per environment.
           </p>
         </div>
         <button
@@ -269,7 +270,7 @@ export default function AdminPlanControl() {
             {plan.description && <p className="mt-2 text-xs text-text-muted">{plan.description}</p>}
             <p className="mt-2 text-[11px] text-text-muted">
               Order {plan.sortOrder}
-              {plan.price > 0 && ` · Paystack code ${plan.paystackPlanCodeConfigured ? "configured" : `set ${plan.paystackPlanCodeEnvName}`}`}
+              {plan.price > 0 && ` · ${plan.paymentProviderName} plan ID ${plan.paymentPlanConfigured ? "configured" : `set ${plan.paymentPlanEnvName}`}`}
             </p>
           </article>
         ))}

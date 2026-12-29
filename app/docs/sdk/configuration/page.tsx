@@ -7,7 +7,7 @@ import { CodeBlock } from "@/components/docs/code-block";
 export const metadata: Metadata = {
   title: "SDK Configuration | Logged",
   description:
-    "Configure the Logged SDK with an API key, environment metadata, and debug logging.",
+    "Configure the Logged SDK endpoint, API version, batching, retries, and lifecycle.",
 };
 
 export default function ConfigurationPage() {
@@ -26,8 +26,8 @@ export default function ConfigurationPage() {
         </h1>
         <p className="text-base leading-7 text-text-secondary">
           The Logged SDK is intentionally small. The main configuration is the
-          project API key, plus optional environment and debug metadata for
-          diagnosing issues in the dashboard.
+          project API key, with optional API version, endpoint, batching, retry,
+          and lifecycle settings.
         </p>
       </section>
 
@@ -59,6 +59,48 @@ export default function ConfigurationPage() {
                 </td>
               </tr>
               <tr>
+                <td className="py-3 pr-4 font-mono text-primary text-xs">apiVersion</td>
+                <td className="py-3 pr-4 text-text-secondary">No</td>
+                <td className="py-3 text-text-secondary">
+                  Selects v1 (the compatibility default) or v2 (preview).
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3 pr-4 font-mono text-primary text-xs">baseUrl</td>
+                <td className="py-3 pr-4 text-text-secondary">No</td>
+                <td className="py-3 text-text-secondary">
+                  API host or path prefix. The SDK appends the selected version's logs endpoint.
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3 pr-4 font-mono text-primary text-xs">maxBatchSize / maxBatchBytes</td>
+                <td className="py-3 pr-4 text-text-secondary">No</td>
+                <td className="py-3 text-text-secondary">
+                  Maximum events and serialized UTF-8 bytes per request (defaults: 100 and 262144).
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3 pr-4 font-mono text-primary text-xs">flushIntervalMs</td>
+                <td className="py-3 pr-4 text-text-secondary">No</td>
+                <td className="py-3 text-text-secondary">
+                  Delay before a partially filled batch is sent (default: 100 ms).
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3 pr-4 font-mono text-primary text-xs">timeoutMs / maxRetries</td>
+                <td className="py-3 pr-4 text-text-secondary">No</td>
+                <td className="py-3 text-text-secondary">
+                  Per-attempt timeout and bounded retries (defaults: 10 seconds and 3 retries).
+                </td>
+              </tr>
+              <tr>
+                <td className="py-3 pr-4 font-mono text-primary text-xs">onError</td>
+                <td className="py-3 pr-4 text-text-secondary">No</td>
+                <td className="py-3 text-text-secondary">
+                  Receives errors from automatic sends and v2 partial batch rejection.
+                </td>
+              </tr>
+              <tr>
                 <td className="py-3 pr-4 font-mono text-primary text-xs">debug</td>
                 <td className="py-3 pr-4 text-text-secondary">No</td>
                 <td className="py-3 text-text-secondary">
@@ -79,37 +121,47 @@ export default function ConfigurationPage() {
 
 const logger = new Logged({
   apiKey: process.env.LOGGED_API_KEY!,
+  apiVersion: "v2",
+  baseUrl: "http://localhost:3000",
   debug: true,
 });`}
         />
         <p className="text-sm leading-7 text-text-secondary">
-          In server-side code, prefer environment variables. In browser code, use
-          a public runtime variable such as <code className="font-mono text-primary">NEXT_PUBLIC_*</code> or <code className="font-mono text-primary">VITE_*</code>.
+          The example opts into the local v2 preview. Omit <code className="font-mono text-primary">apiVersion</code> to keep the v1 compatibility default.
         </p>
       </section>
 
       <section className="space-y-4">
+        <h2 className="text-2xl font-bold text-text">Flush and close</h2>
+        <p className="text-sm leading-7 text-text-secondary">
+          Call <code className="font-mono text-primary">flush()</code> to send
+          queued events immediately. Call <code className="font-mono text-primary">close()</code>
+          during shutdown to stop browser capture and flush pending events.
+        </p>
+        <CodeBlock
+          language="typescript"
+          code={`await logger.flush();
+await logger.close();`}
+        />
+      </section>
+
+      <section className="space-y-4">
         <h2 className="text-2xl font-bold text-text">Environment variable recommendations</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-border bg-background p-4">
-            <h3 className="mb-2 font-semibold text-text">Server</h3>
-            <CodeBlock
-              language="bash"
-              code={`LOGGED_API_KEY=your_secret_key`}
-            />
-          </div>
-          <div className="rounded-2xl border border-border bg-background p-4">
-            <h3 className="mb-2 font-semibold text-text">Browser</h3>
-            <CodeBlock
-              language="bash"
-              code={`NEXT_PUBLIC_LOGGED_API_KEY=your_public_key`}
-            />
-          </div>
+        <div className="rounded-2xl border border-border bg-background p-4">
+          <h3 className="mb-2 font-semibold text-text">Server</h3>
+          <CodeBlock language="bash" code={`LOGGED_API_KEY=your_secret_key`} />
+        </div>
+        <div className="rounded-2xl border border-border bg-background p-4">
+          <h3 className="mb-2 font-semibold text-text">Browser</h3>
+          <CodeBlock language="bash" code={`NEXT_PUBLIC_LOGGED_BROWSER_KEY=lgbr_your_restricted_key`} />
         </div>
         <Callout variant="warning" title="Keep secrets safe">
-          Do not commit real API keys. If you need logs from a public browser app,
-          use a project key that is scoped for that environment and avoid giving
-          access to anything sensitive.
+          Never commit server API keys or expose them through
+          <code className="font-mono text-primary"> NEXT_PUBLIC_*</code> or
+          <code className="font-mono text-primary"> VITE_*</code> variables.
+          The restricted browser credential is intentionally public and is
+          limited by its exact origin, environment, request rate, and daily
+          event quota.
         </Callout>
       </section>
 
@@ -120,6 +172,12 @@ const logger = new Logged({
           context. The SDK does not require a full framework and can be used in
           Node.js, Edge functions, or vanilla JS as long as the API key is valid.
         </p>
+        <Callout variant="info" title="Browser ingestion credentials">
+          Auto capture and console interception are browser-only. Use a
+          restricted <code className="font-mono text-primary">lgbr_</code>
+          credential for browser logging; it selects v2 automatically. Do not
+          initialize a browser logger with a server project API key.
+        </Callout>
         <CodeBlock
           language="typescript"
           code={`import { Logged } from "@oheoco/logged";
@@ -135,9 +193,9 @@ logger.info("Server boot complete");`}
       <section className="space-y-4">
         <h2 className="text-2xl font-bold text-text">Current SDK limitations</h2>
         <ul className="list-disc space-y-2 pl-5 text-sm text-text-secondary">
-          <li>The constructor does not currently expose a custom <code className="font-mono text-primary">baseUrl</code> override.</li>
+          <li>V2 is a preview; v1 remains the default until v2 is promoted.</li>
           <li>Auto capture and console capture only work in browser environments.</li>
-          <li>Capture is best-effort and will swallow internal errors when debug mode is disabled.</li>
+          <li>Browser ingestion credentials use v2; v1 remains the default for other keys.</li>
         </ul>
       </section>
 

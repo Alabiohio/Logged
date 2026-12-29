@@ -40,7 +40,8 @@ import { useEffect } from "react";
 import { Logged } from "@oheoco/logged";
 
 const logger = new Logged({
-  apiKey: process.env.NEXT_PUBLIC_LOGGED_API_KEY!,
+  apiKey: process.env.NEXT_PUBLIC_LOGGED_BROWSER_KEY!,
+  apiVersion: "v2",
 });
 
 export function LoggedProvider() {
@@ -62,6 +63,12 @@ export function LoggedProvider() {
           <code className="font-mono text-primary">interceptConsole()</code> rely on
           browser globals, so they must run on the client. The provider above
           uses the &quot;use client&quot; directive to ensure that.
+        </Callout>
+        <Callout variant="warning" title="Use a restricted browser credential">
+          Create a browser ingestion credential in your project dashboard and
+          set it as <code className="font-mono text-primary">NEXT_PUBLIC_LOGGED_BROWSER_KEY</code>.
+          Configure the exact origin and environment before using it. Never
+          expose a server project API key to the browser.
         </Callout>
       </section>
 
@@ -97,7 +104,8 @@ export default function RootLayout({ children }) {
 import { Logged } from "@oheoco/logged";
 
 const logger = new Logged({
-  apiKey: process.env.NEXT_PUBLIC_LOGGED_API_KEY!,
+  apiKey: process.env.NEXT_PUBLIC_LOGGED_BROWSER_KEY!,
+  apiVersion: "v2",
 });
 
 export function CheckoutButton() {

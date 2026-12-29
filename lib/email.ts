@@ -12,6 +12,34 @@ function escapeEmailHtml(value: string): string {
         .replace(/'/g, "&#39;");
 }
 
+function getPaymentEmailFooter() {
+    const appUrl = APP_URL.replace(/\/+$/, "");
+    const safeAppUrl = escapeEmailHtml(appUrl);
+    const year = new Date().getFullYear();
+
+    return {
+        html: `
+            <div style="margin-top:32px;padding:20px 8px 0;border-top:1px solid #e5e7eb;text-align:center;color:#6b7280;font-size:12px;line-height:20px;">
+                <p style="margin:0 0 8px;">Questions about this payment? <a href="mailto:info@oheo.site" style="color:#424A55;font-weight:600;">Contact support</a>.</p>
+                <p style="margin:0 0 8px;">
+                    <a href="${safeAppUrl}/privacy" style="color:#424A55;text-decoration:underline;">Privacy</a>
+                    &nbsp;&middot;&nbsp;
+                    <a href="${safeAppUrl}/terms" style="color:#424A55;text-decoration:underline;">Terms</a>
+                    &nbsp;&middot;&nbsp;
+                    <a href="${safeAppUrl}" style="color:#424A55;text-decoration:underline;">Logged</a>
+                </p>
+                <p style="margin:0;">&copy; ${year} Oheo. All rights reserved.</p>
+            </div>
+        `,
+        text: [
+            "Questions about this payment? Contact support at info@oheo.site.",
+            `Privacy: ${appUrl}/privacy`,
+            `Terms: ${appUrl}/terms`,
+            `Copyright ${year} Oheo. All rights reserved.`,
+        ].join("\n"),
+    };
+}
+
 async function sendBillingPaymentEmail({
     to,
     userName,
@@ -40,6 +68,7 @@ async function sendBillingPaymentEmail({
     const balanceMessage = balanceAfter === undefined
         ? ""
         : `<p>Your PAYG wallet balance is now <strong>${safeCurrency} ${balanceAfter.toLocaleString()}</strong>.</p>`;
+    const footer = getPaymentEmailFooter();
 
     const result = await resend.emails.send({
         from: "Logged <logged@info.oheo.site>",
@@ -57,8 +86,22 @@ async function sendBillingPaymentEmail({
                         Manage billing
                     </a>
                 </p>
+                ${footer.html}
             </div>
         `,
+        text: [
+            `Hi ${userName},`,
+            "",
+            description,
+            `Amount: ${currency} ${amount.toLocaleString()}`,
+            ...(balanceAfter === undefined
+                ? []
+                : [`Your PAYG wallet balance is now ${currency} ${balanceAfter.toLocaleString()}.`]),
+            "",
+            `Manage billing: ${billingUrl}`,
+            "",
+            footer.text,
+        ].join("\n"),
     }, { idempotencyKey });
 
     if (result.error) {
@@ -94,6 +137,7 @@ export async function sendSubscriptionPaymentEmail(params: {
     const formattedAmount = currencyFormatter.format(params.amount / minorUnitDivisor);
     const safeAmount = escapeEmailHtml(formattedAmount);
     const billingUrl = `${APP_URL}/dashboard/settings/billing`;
+    const footer = getPaymentEmailFooter();
 
     const result = await resend.emails.send({
         from: "Logged <logged@info.oheo.site>",
@@ -172,7 +216,7 @@ export async function sendSubscriptionPaymentEmail(params: {
                     </tr>
                     <tr>
                         <td style="padding:18px 4px 0;font-size:12px;line-height:19px;color:#6b7280;">
-                            This is an automated payment confirmation from Logged. If you have questions about this charge, please contact our support team.
+                            ${footer.html}
                         </td>
                     </tr>
                 </table>
@@ -191,11 +235,133 @@ export async function sendSubscriptionPaymentEmail(params: {
             ...(params.transactionReference ? [`Payment reference: ${params.transactionReference}`] : []),
             "",
             `Manage billing: ${billingUrl}`,
+            "",
+            footer.text,
         ].join("\n"),
     }, { idempotencyKey: params.idempotencyKey });
 
     if (result.error) {
         throw new Error(`Resend rejected the subscription payment email: ${result.error.message}`);
+    }
+
+    return result;
+}
+
+export async function sendRefundEmail(params: {
+    to: string;
+    userName: string;
+    amount: number;
+    currency: string;
+    paymentType: "subscription" | "wallet_deposit";
+    transactionReference: string;
+    providerRefundReference?: string | null;
+    status: "initiated" | "completed" | "failed";
+    idempotencyKey: string;
+}) {
+    const safeUserName = escapeEmailHtml(params.userName);
+    const safeTransactionReference = escapeEmailHtml(params.transactionReference);
+    const safeRefundReference = params.providerRefundReference
+        ? escapeEmailHtml(params.providerRefundReference)
+        : null;
+    const amount = new Intl.NumberFormat("en", {
+        style: "currency",
+        currency: params.currency,
+    }).format(params.amount);
+    const safeAmount = escapeEmailHtml(amount);
+    const paymentDescription = params.paymentType === "subscription"
+        ? "subscription payment"
+        : "wallet deposit";
+    const statusContent = {
+        initiated: {
+            subject: "Your Logged refund is being processed",
+            title: "Refund initiated",
+            description: `A refund of ${safeAmount} for your ${paymentDescription} has been submitted to Flutterwave. Processing and posting times vary by payment method and financial institution.`,
+        },
+        completed: {
+            subject: "Your Logged refund is complete",
+            title: "Refund completed",
+            description: `Flutterwave has confirmed that your refund of ${safeAmount} for your ${paymentDescription} is complete. Your financial institution may take additional time to post the funds.`,
+        },
+        failed: {
+            subject: "Your Logged refund could not be completed",
+            title: "Refund not completed",
+            description: `Flutterwave could not complete the refund of ${safeAmount} for your ${paymentDescription}. Please contact our support team for help.`,
+        },
+    }[params.status];
+    const footer = getPaymentEmailFooter();
+    const billingUrl = `${APP_URL}/dashboard/settings/billing`;
+
+    const result = await resend.emails.send({
+        from: "Logged <logged@info.oheo.site>",
+        to: params.to,
+        subject: statusContent.subject,
+        html: `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${statusContent.title}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f5f7;">
+        <tr>
+            <td align="center" style="padding:40px 12px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;">
+                    <tr>
+                        <td style="padding:0 0 18px 4px;font-size:22px;line-height:28px;font-weight:800;color:#424A55;">Logged</td>
+                    </tr>
+                    <tr>
+                        <td style="background-color:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:28px 20px;">
+                            <p style="margin:0 0 10px;font-size:12px;line-height:18px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#424A55;">${statusContent.title}</p>
+                            <h1 style="margin:0 0 12px;font-size:24px;line-height:32px;color:#111827;">Refund update</h1>
+                            <p style="margin:0 0 16px;font-size:15px;line-height:24px;color:#4b5563;">Hi ${safeUserName},</p>
+                            <p style="margin:0 0 20px;font-size:15px;line-height:24px;color:#4b5563;">${statusContent.description}</p>
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:10px;">
+                                <tr>
+                                    <td style="padding:12px;font-size:13px;color:#6b7280;">Refund amount</td>
+                                    <td align="right" style="padding:12px;font-size:14px;font-weight:700;color:#111827;">${safeAmount}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:12px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;">Original payment reference</td>
+                                    <td align="right" style="padding:12px;border-top:1px solid #e5e7eb;font-size:12px;font-weight:600;color:#111827;word-break:break-all;">${safeTransactionReference}</td>
+                                </tr>
+                                ${safeRefundReference ? `
+                                <tr>
+                                    <td style="padding:12px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;">Refund reference</td>
+                                    <td align="right" style="padding:12px;border-top:1px solid #e5e7eb;font-size:12px;font-weight:600;color:#111827;word-break:break-all;">${safeRefundReference}</td>
+                                </tr>` : ""}
+                            </table>
+                            <p style="margin:20px 0 0;font-size:13px;line-height:21px;color:#4b5563;">You can review your billing activity in your account.</p>
+                            <p style="margin:20px 0 0;"><a href="${billingUrl}" style="display:inline-block;padding:12px 18px;background:#424A55;color:#fff;text-decoration:none;border-radius:7px;font-weight:600;">Manage billing</a></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>${footer.html}</td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>`,
+        text: [
+            `Hi ${params.userName},`,
+            "",
+            statusContent.title,
+            statusContent.description,
+            `Refund amount: ${amount}`,
+            `Original payment reference: ${params.transactionReference}`,
+            ...(params.providerRefundReference ? [`Refund reference: ${params.providerRefundReference}`] : []),
+            "",
+            `Manage billing: ${billingUrl}`,
+            "",
+            footer.text,
+        ].join("\n"),
+    }, { idempotencyKey: params.idempotencyKey });
+
+    if (result.error) {
+        throw new Error(`Resend rejected the refund email: ${result.error.message}`);
     }
 
     return result;

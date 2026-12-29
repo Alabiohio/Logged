@@ -13,6 +13,7 @@ import {
 import { Cardio } from "ldrs/react";
 import "ldrs/react/Cardio.css";
 import { ApiKeyCard } from "@/components/ApiKeyCard";
+import { BrowserCredentialManager } from "@/components/BrowserCredentialManager";
 import { Modal } from "@/components/ui/Modal";
 import { LogLevelBadge } from "@/components/dashboard/log-level-badge";
 import { StatCard } from "@/components/dashboard/stat-card";
@@ -497,6 +498,8 @@ export default function ProjectOverviewPage() {
                     })}
                 </div>
             </div>
+
+            <BrowserCredentialManager projectId={project.id} />
 
             {/* Edit Modal */}
             {editing && (

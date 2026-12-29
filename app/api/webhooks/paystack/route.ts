@@ -6,7 +6,8 @@ import { syncUserProjectLimits } from "@/lib/billing/entitlements";
 import { getPaymentProvider } from "@/lib/billing/providers";
 import { creditWalletDeposit } from "@/lib/billing/wallet";
 import { sendPaygDepositEmail, sendSubscriptionPaymentEmail } from "@/lib/email";
-import { getBillingPeriodEnd } from "@/lib/billing/config";
+import { fromCurrencyMinorUnits, getBillingPeriodEnd } from "@/lib/billing/config";
+import { fromWalletAmountUnits } from "@/lib/billing/wallet-amounts";
 import { getPaystackPlanCode } from "@/lib/billing/paystack-plan-code";
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
@@ -16,7 +17,16 @@ async function applyPlanPayment(
   userId: string,
   planId: string,
   interval?: string,
-  paymentDetails?: { customerCode?: string; subscriptionCode?: string; planCode?: string }
+  paymentDetails?: {
+    provider?: string;
+    customerCode?: string;
+    subscriptionCode?: string;
+    planCode?: string;
+    authorizationCode?: string;
+    billingAmount?: number;
+    billingCurrency?: string;
+    billingIncludedLogs?: number;
+  }
 ) {
   const [plan] = await db.select().from(plans).where(eq(plans.id, planId)).limit(1);
   const billingInterval = interval || plan?.interval;
@@ -104,15 +114,26 @@ export async function POST(request: NextRequest) {
           if (parsedEvent.metadata?.type === "wallet_deposit") {
             const providerReference = (parsedEvent.raw as { data?: { reference?: string } })?.data?.reference;
             const metadataAmount = Number(parsedEvent.metadata.amount);
-            const rawAmount = (parsedEvent.raw as { data?: { amount?: number } })?.data?.amount;
-            const amount = Number.isInteger(metadataAmount) && metadataAmount > 0
+            const rawData = (parsedEvent.raw as {
+              data?: { amount?: number; currency?: string };
+            })?.data;
+            const currency = typeof rawData?.currency === "string"
+              ? rawData.currency
+              : typeof parsedEvent.metadata.currency === "string"
+                ? parsedEvent.metadata.currency
+                : "NGN";
+            const amount = Number.isFinite(metadataAmount) && metadataAmount > 0
               ? metadataAmount
-              : typeof rawAmount === "number" ? Math.floor(rawAmount / 100) : 0;
+              : typeof rawData?.amount === "number"
+                ? fromCurrencyMinorUnits(rawData.amount, currency)
+                : 0;
 
             if (amount > 0 && providerReference) {
               const walletTransaction = await creditWalletDeposit({
                 userId,
                 amount,
+                currency,
+                provider: provider.name,
                 providerReference,
                 idempotencyKey: `deposit:${provider.name}:${providerReference}`,
               });
@@ -128,7 +149,7 @@ export async function POST(request: NextRequest) {
                     userName: user.name || "there",
                     amount,
                     currency: walletTransaction.currency,
-                    balanceAfter: walletTransaction.balanceAfter,
+                    balanceAfter: fromWalletAmountUnits(walletTransaction.balanceAfter, walletTransaction.currency),
                     idempotencyKey: `payg-deposit-email-${providerReference}`,
                   });
                 } else {
@@ -148,10 +169,24 @@ export async function POST(request: NextRequest) {
             const interval = typeof parsedEvent.metadata.interval === "string"
               ? parsedEvent.metadata.interval
               : undefined;
+            const rawChargeData = (parsedEvent.raw as {
+              data?: { amount?: number; currency?: string };
+            })?.data;
             const applied = await applyPlanPayment(userId, parsedEvent.metadata.planId, interval, {
+              provider: provider.name,
               customerCode: parsedEvent.customerCode,
               subscriptionCode: parsedEvent.subscriptionCode,
               planCode: parsedEvent.planCode,
+              authorizationCode: parsedEvent.authorizationCode,
+              billingAmount: typeof parsedEvent.metadata.planPrice === "number"
+                ? parsedEvent.metadata.planPrice
+                : rawChargeData?.amount,
+              billingCurrency: typeof parsedEvent.metadata.currency === "string"
+                ? parsedEvent.metadata.currency
+                : rawChargeData?.currency,
+              billingIncludedLogs: typeof parsedEvent.metadata.includedLogs === "number"
+                ? parsedEvent.metadata.includedLogs
+                : undefined,
             });
             const reference = (parsedEvent.raw as { data?: { reference?: string } })?.data?.reference;
             if (applied && reference) {
@@ -241,10 +276,24 @@ export async function POST(request: NextRequest) {
           const interval = typeof parsedEvent.metadata.interval === "string"
             ? parsedEvent.metadata.interval
             : undefined;
+          const rawSubscriptionData = (parsedEvent.raw as {
+            data?: { amount?: number; currency?: string };
+          })?.data;
           await applyPlanPayment(userId, parsedEvent.metadata.planId, interval, {
+            provider: provider.name,
             customerCode: parsedEvent.customerCode,
             subscriptionCode: parsedEvent.subscriptionCode,
             planCode: parsedEvent.planCode,
+            authorizationCode: parsedEvent.authorizationCode,
+            billingAmount: typeof parsedEvent.metadata.planPrice === "number"
+              ? parsedEvent.metadata.planPrice
+              : rawSubscriptionData?.amount,
+            billingCurrency: typeof parsedEvent.metadata.currency === "string"
+              ? parsedEvent.metadata.currency
+              : rawSubscriptionData?.currency,
+            billingIncludedLogs: typeof parsedEvent.metadata.includedLogs === "number"
+              ? parsedEvent.metadata.includedLogs
+              : undefined,
           });
           break;
         }

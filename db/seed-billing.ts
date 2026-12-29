@@ -16,8 +16,9 @@ async function seedBilling() {
       name: "free",
       displayName: "Free",
       description: "Default free tier for all accounts",
-      price: 0, // ₦0
-      currency: "NGN",
+      price: 0,
+      currency: "USD",
+      paygEnabled: true,
       interval: null,
       includedLogs: 10_000,
       projectLimit: 2,
@@ -30,10 +31,11 @@ async function seedBilling() {
       name: "plus",
       displayName: "Plus",
       description: "Pro plan with higher limits and longer retention",
-      price: 500_000, // ₦5,000 in kobo
-      currency: "NGN",
+      price: 485,
+      currency: "USD",
+      paygEnabled: true,
       interval: "monthly",
-      includedLogs: 100_000,
+      includedLogs: 50_000,
       projectLimit: 10,
       retentionDays: 30,
       paystackPlanCode: null,
@@ -61,7 +63,12 @@ async function seedBilling() {
     { key: "signups_enabled", value: "true" },
     { key: "maintenance_mode", value: "false" },
     { key: "payg_logs_per_unit", value: "10000" },
-    { key: "payg_price_per_unit", value: "500" },
+    { key: "payg_price_per_unit", value: "0.45" },
+    { key: "legacy_payg_price_per_unit_ngn", value: "500" },
+    { key: "wallet_currency", value: "USD" },
+    { key: "minimum_wallet_deposit", value: "2" },
+    { key: "legacy_wallet_minimum_deposit_ngn", value: "2" },
+    { key: "payment_provider", value: "flutterwave" },
   ];
 
   for (const setting of settingsData) {

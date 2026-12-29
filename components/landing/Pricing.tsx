@@ -6,9 +6,9 @@ import PricingClient, { PricingPlan, PaygRate } from "./PricingClient";
 export default async function Pricing() {
   let activePlans: PricingPlan[] = [];
   let paygRate: PaygRate = {
-    pricePerUnit: 500,
+    pricePerUnit: 0.45,
     logsPerUnit: 10_000,
-    currency: "NGN",
+    currency: "USD",
   };
 
   try {
@@ -25,6 +25,7 @@ export default async function Pricing() {
           inArray(settings.key, [
             "payg_logs_per_unit",
             "payg_price_per_unit",
+            "wallet_currency",
           ])
         ),
     ]);
@@ -37,12 +38,16 @@ export default async function Pricing() {
       const settingsMap = new Map(fetchedSettings.map((s) => [s.key, s.value]));
       const logsVal = settingsMap.get("payg_logs_per_unit");
       const priceVal = settingsMap.get("payg_price_per_unit");
+      const currencyVal = settingsMap.get("wallet_currency");
 
       if (logsVal && !isNaN(Number(logsVal))) {
         paygRate.logsPerUnit = Number(logsVal);
       }
       if (priceVal && !isNaN(Number(priceVal))) {
         paygRate.pricePerUnit = Number(priceVal);
+      }
+      if (currencyVal && /^[A-Za-z]{3}$/.test(currencyVal)) {
+        paygRate.currency = currencyVal.toUpperCase();
       }
     }
   } catch (error) {

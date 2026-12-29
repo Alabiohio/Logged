@@ -6,7 +6,9 @@ export interface CustomerParams {
 
 export interface CheckoutParams {
   email: string;
-  amount: number; // in kobo / lowest currency unit
+  name?: string;
+  phone?: string;
+  amount: number; // in the currency's minor unit
   currency?: string;
   planCode?: string;
   callbackUrl?: string;
@@ -16,7 +18,8 @@ export interface CheckoutParams {
 export interface ChargeAuthorizationParams {
   authorizationCode: string;
   email: string;
-  amount: number; // in kobo / lowest currency unit
+  country?: string;
+  amount: number; // in the currency's minor unit
   currency?: string;
   metadata?: Record<string, unknown>;
 }
@@ -28,14 +31,35 @@ export interface ParsedWebhookEvent {
   customerCode?: string;
   subscriptionCode?: string;
   planCode?: string;
+  authorizationCode?: string;
   metadata?: Record<string, unknown>;
   raw: unknown;
 }
 
-export interface PaymentProvider {
-  name: string; // e.g. "paystack", "stripe", "flutterwave"
+export interface VerifiedTransaction {
+  status: string;
+  reference: string;
+  amount: number;
+  currency: string;
+  metadata?: Record<string, unknown>;
+  customerCode?: string;
+  subscriptionCode?: string;
+  planCode?: string;
+  authorizationCode?: string;
+}
 
-  createCustomer(params: CustomerParams): Promise<{ customerCode: string }>;
+export interface ProviderRefund {
+  id: string;
+  status: string;
+  amount: number;
+  transactionId?: string;
+  reference?: string;
+}
+
+export interface PaymentProvider {
+  name: string; // e.g. "paystack" or "flutterwave"
+
+  createCustomer?(params: CustomerParams): Promise<{ customerCode: string }>;
 
   initializeCheckout(params: CheckoutParams): Promise<{
     authorizationUrl: string;
@@ -47,6 +71,17 @@ export interface PaymentProvider {
   }>;
 
   setSubscriptionAutoRenew(subscriptionCode: string, enabled: boolean): Promise<boolean>;
+
+  verifyTransaction(transactionId: string): Promise<VerifiedTransaction>;
+
+  refundTransaction?(params: {
+    transactionId: string;
+    amount?: number;
+    comments: string;
+    callbackUrl: string;
+  }): Promise<ProviderRefund>;
+
+  getRefund?(refundId: string): Promise<ProviderRefund>;
 
   verifyWebhookSignature(rawBody: string, signature: string | null): boolean;
 

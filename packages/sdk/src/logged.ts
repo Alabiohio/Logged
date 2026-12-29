@@ -35,9 +35,19 @@ if (typeof document !== "undefined") {
       const autoCapture = script.getAttribute("data-auto") !== "false";
       const consoleCapture = script.getAttribute("data-console") !== "false";
       const debug = script.getAttribute("data-debug") === "true";
+      const configuredVersion = script.getAttribute("data-api-version");
+      const apiVersion =
+        configuredVersion === "v1" || configuredVersion === "v2"
+          ? configuredVersion
+          : apiKey.startsWith("lgbr_")
+            ? "v2"
+            : "v1";
 
       const instance = new Logged({
         apiKey,
+        apiVersion,
+        baseUrl: script.getAttribute("data-base-url") || undefined,
+        environment: script.getAttribute("data-environment") || undefined,
         debug,
       });
 

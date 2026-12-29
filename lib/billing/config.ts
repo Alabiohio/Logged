@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { settings, plans } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { getUserSubscription } from "./subscription";
 
 export type PlanLimits = {
   projects: number;
@@ -18,8 +19,14 @@ export type BillingConfig = {
     logsPerUnit: number;
     pricePerUnit: number;
   };
+  legacyPayg: {
+    pricePerUnit: number;
+  };
   wallet: {
     currency: string;
+    minimumDeposit: number;
+  };
+  legacyWallet: {
     minimumDeposit: number;
   };
 };
@@ -71,10 +78,24 @@ export function toCurrencyMinorUnits(amount: number, currency: string): number {
   const formatter = new Intl.NumberFormat("en", { style: "currency", currency });
   const multiplier = 10 ** (formatter.resolvedOptions().maximumFractionDigits ?? 2);
   const minorUnits = amount * multiplier;
-  if (!Number.isSafeInteger(minorUnits)) {
+  const roundedMinorUnits = Math.round(minorUnits);
+  const roundingTolerance = Number.EPSILON * Math.max(1, Math.abs(minorUnits)) * 4;
+  if (
+    !Number.isSafeInteger(roundedMinorUnits) ||
+    Math.abs(minorUnits - roundedMinorUnits) > roundingTolerance
+  ) {
     throw new BillingConfigurationError("Currency amount is outside the supported range.");
   }
-  return minorUnits;
+  return roundedMinorUnits;
+}
+
+export function fromCurrencyMinorUnits(amount: number, currency: string): number {
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    throw new BillingConfigurationError("Currency minor-unit amount must be a non-negative safe integer.");
+  }
+  const formatter = new Intl.NumberFormat("en", { style: "currency", currency });
+  const multiplier = 10 ** (formatter.resolvedOptions().maximumFractionDigits ?? 2);
+  return amount / multiplier;
 }
 
 function requiredSetting(
@@ -101,6 +122,25 @@ function parsePositiveIntegerSetting(value: string, key: string): number {
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed)) {
     throw new BillingConfigurationError(`Billing setting "${key}" is outside the supported range.`);
+  }
+  return parsed;
+}
+
+function parsePositiveCurrencyAmount(value: string, key: string, currency: string): number {
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) {
+    throw new BillingConfigurationError(`Billing setting "${key}" must be a positive currency amount.`);
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new BillingConfigurationError(`Billing setting "${key}" must be a positive currency amount.`);
+  }
+  const multiplier = 10 ** (
+    new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2
+  );
+  if (!Number.isSafeInteger(parsed * multiplier)) {
+    throw new BillingConfigurationError(
+      `Billing setting "${key}" has unsupported precision for ${currency}.`
+    );
   }
   return parsed;
 }
@@ -172,6 +212,10 @@ export async function getBillingConfig(): Promise<BillingConfig> {
   const configuredPlans = Object.fromEntries(
     dbPlans.map((plan) => [plan.name, readPlanLimits(plan.name, plan)])
   );
+  const walletCurrency = parseCurrencySetting(
+    requiredSetting(settingsByKey, "wallet_currency"),
+    "wallet_currency"
+  );
 
   return {
     billingEnabled: parseBooleanSetting(
@@ -192,20 +236,69 @@ export async function getBillingConfig(): Promise<BillingConfig> {
         requiredSetting(settingsByKey, "payg_logs_per_unit"),
         "payg_logs_per_unit"
       ),
-      pricePerUnit: parsePositiveIntegerSetting(
+      pricePerUnit: parsePositiveCurrencyAmount(
         requiredSetting(settingsByKey, "payg_price_per_unit"),
-        "payg_price_per_unit"
+        "payg_price_per_unit",
+        walletCurrency
+      ),
+    },
+    legacyPayg: {
+      pricePerUnit: parsePositiveIntegerSetting(
+        requiredSetting(settingsByKey, "legacy_payg_price_per_unit_ngn"),
+        "legacy_payg_price_per_unit_ngn"
       ),
     },
     wallet: {
-      currency: parseCurrencySetting(
-        requiredSetting(settingsByKey, "wallet_currency"),
-        "wallet_currency"
-      ),
+      currency: walletCurrency,
       minimumDeposit: parsePositiveIntegerSetting(
         requiredSetting(settingsByKey, "minimum_wallet_deposit"),
         "minimum_wallet_deposit"
       ),
     },
+    legacyWallet: {
+      minimumDeposit: parsePositiveIntegerSetting(
+        requiredSetting(settingsByKey, "legacy_wallet_minimum_deposit_ngn"),
+        "legacy_wallet_minimum_deposit_ngn"
+      ),
+    },
   };
+}
+
+export async function getUserBillingCurrency(userId: string): Promise<string> {
+  const [config, subscription] = await Promise.all([
+    getBillingConfig(),
+    getUserSubscription(userId),
+  ]);
+  if (
+    subscription &&
+    subscription.subscription.status !== "expired" &&
+    subscription.plan.price > 0 &&
+    subscription.subscription.paymentProvider === "paystack" &&
+    subscription.subscription.billingCurrency === "NGN"
+  ) {
+    return "NGN";
+  }
+  return config.wallet.currency;
+}
+
+export function getMinimumWalletDeposit(config: BillingConfig, currency: string): number {
+  return currency === "NGN" && config.wallet.currency !== "NGN"
+    ? config.legacyWallet.minimumDeposit
+    : config.wallet.minimumDeposit;
+}
+
+export function getPaygRateForSubscription(
+  config: BillingConfig,
+  subscription: Awaited<ReturnType<typeof getUserSubscription>>
+): { currency: string; pricePerUnit: number } {
+  if (
+    subscription &&
+    subscription.subscription.status !== "expired" &&
+    subscription.plan.price > 0 &&
+    subscription.subscription.paymentProvider === "paystack" &&
+    subscription.subscription.billingCurrency === "NGN"
+  ) {
+    return { currency: "NGN", pricePerUnit: config.legacyPayg.pricePerUnit };
+  }
+  return { currency: config.wallet.currency, pricePerUnit: config.payg.pricePerUnit };
 }

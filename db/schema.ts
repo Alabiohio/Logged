@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, boolean, integer, numeric, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, boolean, integer, numeric, index, uniqueIndex, jsonb } from "drizzle-orm/pg-core";
 
 export const users = pgTable("user", {
 	id: text("id").primaryKey(),
@@ -123,6 +123,33 @@ export const apiKeys = pgTable("api_key", {
     index("api_key_hash_idx").on(table.keyHash)
 ]);
 
+export const browserIngestionCredentials = pgTable(
+    "browser_ingestion_credential",
+    {
+        id: text("id").primaryKey(),
+        projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+        createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+        name: text("name").notNull(),
+        environment: text("environment").notNull(),
+        keyPrefix: text("key_prefix").notNull(),
+        keyHash: text("key_hash").notNull().unique(),
+        allowedOrigins: jsonb("allowed_origins").$type<string[]>().notNull(),
+        rateLimitPerMinute: integer("rate_limit_per_minute").notNull().default(60),
+        dailyEventLimit: integer("daily_event_limit").notNull().default(10000),
+        rateWindowStartedAt: timestamp("rate_window_started_at").notNull().defaultNow(),
+        rateWindowCount: integer("rate_window_count").notNull().default(0),
+        dailyWindowStartedAt: timestamp("daily_window_started_at").notNull().defaultNow(),
+        dailyEventCount: integer("daily_event_count").notNull().default(0),
+        createdAt: timestamp("created_at").notNull().defaultNow(),
+        updatedAt: timestamp("updated_at").notNull().defaultNow(),
+        lastUsedAt: timestamp("last_used_at"),
+        revokedAt: timestamp("revoked_at"),
+    },
+    (table) => [
+        index("browser_ingestion_credential_project_idx").on(table.projectId),
+    ]
+);
+
 export const logs = pgTable(
     "log",
     {
@@ -132,6 +159,15 @@ export const logs = pgTable(
         level: text("level").notNull(),        // debug | info | success | warn | error
         message: text("message").notNull(),
         metadata: text("metadata"),            // JSON string
+        eventId: text("event_id"),
+        tags: text("tags"),
+        contexts: text("contexts"),
+        release: text("release"),
+        serverName: text("server_name"),
+        traceId: text("trace_id"),
+        spanId: text("span_id"),
+        transaction: text("transaction"),
+        exception: text("exception"),
 
         environment: text("environment"),      // development | staging | production
         source: text("source"),               // server | client | edge
@@ -154,8 +190,104 @@ export const logs = pgTable(
         index("log_project_created_idx").on(table.projectId, table.createdAt),
         index("log_project_level_idx").on(table.projectId, table.level),
         index("log_project_env_idx").on(table.projectId, table.environment),
+        uniqueIndex("log_project_event_id_unique_idx").on(table.projectId, table.eventId),
     ]
 );
+
+export const v1IngestionQueue = pgTable(
+    "v1_ingestion_queue",
+    {
+        id: text("id").primaryKey(),
+        payload: jsonb("payload").notNull(),
+        status: text("status").notNull().default("queued"),
+        attempts: integer("attempts").notNull().default(0),
+        leaseToken: text("lease_token"),
+        leasedAt: timestamp("leased_at"),
+        leaseExpiresAt: timestamp("lease_expires_at"),
+        enqueuedAt: timestamp("enqueued_at").notNull().defaultNow(),
+        ackedAt: timestamp("acked_at"),
+        lastError: text("last_error")
+    },
+    (table) => [
+        index("v1_ingestion_queue_status_lease_idx").on(table.status, table.leaseExpiresAt),
+        index("v1_ingestion_queue_enqueued_idx").on(table.enqueuedAt)
+    ]
+);
+
+export const v2IngestionBatches = pgTable(
+    "v2_ingestion_batches",
+    {
+        id: text("id").primaryKey(),
+        projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+        userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        apiKeyId: text("api_key_id"),
+        browserCredentialId: text("browser_credential_id").references(() => browserIngestionCredentials.id, { onDelete: "set null" }),
+        requestId: text("request_id").notNull(),
+        bodyHash: text("body_hash").notNull(),
+        payload: jsonb("payload").notNull(),
+        acceptedCount: integer("accepted_count").notNull(),
+        status: text("status").notNull().default("queued"),
+        attempts: integer("attempts").notNull().default(0),
+        availableAt: timestamp("available_at").notNull().defaultNow(),
+        leaseOwner: text("lease_owner"),
+        leaseToken: text("lease_token"),
+        leaseExpiresAt: timestamp("lease_expires_at"),
+        receivedAt: timestamp("received_at").notNull().defaultNow(),
+        enqueuedAt: timestamp("enqueued_at").notNull().defaultNow(),
+        acknowledgedAt: timestamp("acknowledged_at"),
+        deadLetteredAt: timestamp("dead_lettered_at"),
+        lastError: text("last_error"),
+    },
+    (table) => [
+        index("v2_ingestion_batches_queue_idx").on(table.status, table.availableAt, table.enqueuedAt),
+        index("v2_ingestion_batches_lease_idx").on(table.status, table.leaseExpiresAt),
+    ]
+);
+
+export const v2EventReservations = pgTable(
+    "v2_event_reservations",
+    {
+        id: text("id").primaryKey(),
+        projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+        eventId: text("event_id").notNull(),
+        logId: text("log_id").notNull(),
+        batchId: text("batch_id").references(() => v2IngestionBatches.id, { onDelete: "set null" }),
+        status: text("status").notNull().default("queued"),
+        createdAt: timestamp("created_at").notNull().defaultNow(),
+        completedAt: timestamp("completed_at"),
+    },
+    (table) => [
+        uniqueIndex("v2_event_reservations_project_event_unique_idx").on(table.projectId, table.eventId),
+        index("v2_event_reservations_batch_idx").on(table.batchId),
+    ]
+);
+
+export const v2IdempotencyReservations = pgTable(
+    "v2_idempotency_reservations",
+    {
+        id: text("id").primaryKey(),
+        projectId: text("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+        endpoint: text("endpoint").notNull(),
+        idempotencyKey: text("idempotency_key").notNull(),
+        bodyHash: text("body_hash").notNull(),
+        response: jsonb("response").notNull(),
+        createdAt: timestamp("created_at").notNull().defaultNow(),
+        expiresAt: timestamp("expires_at").notNull(),
+    },
+    (table) => [
+        uniqueIndex("v2_idempotency_project_endpoint_key_unique_idx").on(table.projectId, table.endpoint, table.idempotencyKey),
+        index("v2_idempotency_expiry_idx").on(table.expiresAt),
+    ]
+);
+
+export const v2WorkerHeartbeats = pgTable("v2_worker_heartbeats", {
+    workerId: text("worker_id").primaryKey(),
+    startedAt: timestamp("started_at").notNull(),
+    heartbeatAt: timestamp("heartbeat_at").notNull(),
+    processedBatches: integer("processed_batches").notNull().default(0),
+    failedBatches: integer("failed_batches").notNull().default(0),
+    lastError: text("last_error"),
+});
 
 export const feedbacks = pgTable("feedback", {
     id: text("id").primaryKey(),
@@ -184,7 +316,7 @@ export const plans = pgTable("plans", {
     sortOrder: integer("sort_order").notNull().default(0),
     paygEnabled: boolean("payg_enabled").notNull().default(false),
     price: integer("price").notNull(),
-    currency: text("currency").notNull().default("NGN"),
+    currency: text("currency").notNull().default("USD"),
     interval: text("interval"),
     includedLogs: integer("included_logs").notNull(),
     projectLimit: integer("project_limit").notNull(),
@@ -199,9 +331,17 @@ export const subscriptions = pgTable("subscriptions", {
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     planId: text("plan_id").notNull().references(() => plans.id),
     status: text("status").notNull(),
+    paymentProvider: text("payment_provider").notNull().default("paystack"),
     paystackCustomerCode: text("paystack_customer_code"),
     paystackSubscriptionCode: text("paystack_subscription_code"),
     paystackPlanCode: text("paystack_plan_code"),
+    paystackAuthorizationCode: text("paystack_authorization_code"),
+    billingAmount: integer("billing_amount"),
+    billingCurrency: text("billing_currency"),
+    billingIncludedLogs: integer("billing_included_logs"),
+    flutterwaveCustomerId: text("flutterwave_customer_id"),
+    flutterwaveSubscriptionId: text("flutterwave_subscription_id"),
+    flutterwaveCardToken: text("flutterwave_card_token"),
     currentPeriodStart: timestamp("current_period_start"),
     currentPeriodEnd: timestamp("current_period_end"),
     cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
@@ -217,12 +357,12 @@ export const walletAccounts = pgTable("wallet_accounts", {
     id: text("id").primaryKey(),
     userId: text("user_id").notNull().references(() => users.id),
     balance: integer("balance").notNull().default(0),
-    currency: text("currency").notNull().default("NGN"),
+    currency: text("currency").notNull().default("USD"),
     status: text("status").notNull().default("active"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow()
 }, (table) => [
-    uniqueIndex("wallet_accounts_user_id_idx").on(table.userId)
+    uniqueIndex("wallet_accounts_user_currency_idx").on(table.userId, table.currency)
 ]);
 
 export const walletTransactions = pgTable("wallet_transactions", {
@@ -233,7 +373,7 @@ export const walletTransactions = pgTable("wallet_transactions", {
     amount: integer("amount").notNull(),
     balanceBefore: integer("balance_before").notNull(),
     balanceAfter: integer("balance_after").notNull(),
-    currency: text("currency").notNull().default("NGN"),
+    currency: text("currency").notNull().default("USD"),
     status: text("status").notNull(),
     provider: text("provider"),
     providerReference: text("provider_reference"),
@@ -267,10 +407,10 @@ export const paygUsage = pgTable("payg_usage", {
     actualLogs: integer("actual_logs").notNull(),
     billableLogs: integer("billable_logs").notNull(),
     billableUnits: numeric("billable_units", { precision: 10, scale: 4 }).notNull(),
-    amount: integer("amount").notNull(),
-    currency: text("currency").notNull().default("NGN"),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    currency: text("currency").notNull().default("USD"),
     status: text("status").notNull(),
-    paystackRef: text("paystack_ref"),
+    providerRef: text("provider_ref"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow()
 });
@@ -286,4 +426,31 @@ export const billingEvents = pgTable("billing_events", {
     createdAt: timestamp("created_at").notNull().defaultNow()
 }, (table) => [
     index("billing_events_provider_event_id_idx").on(table.providerEventId)
+]);
+
+export const paymentRefunds = pgTable("payment_refunds", {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    sourceEventId: text("source_event_id").notNull(),
+    providerTransactionId: text("provider_transaction_id").notNull(),
+    providerReference: text("provider_reference").notNull(),
+    paymentType: text("payment_type").notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").notNull(),
+    providerStatus: text("provider_status"),
+    providerRefundId: text("provider_refund_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    initiatedBy: text("initiated_by").notNull(),
+    walletTransactionId: text("wallet_transaction_id").references(() => walletTransactions.id, { onDelete: "set null" }),
+    initiatedEmailSentAt: timestamp("initiated_email_sent_at"),
+    finalEmailSentAt: timestamp("final_email_sent_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow()
+}, (table) => [
+    uniqueIndex("payment_refunds_idempotency_idx").on(table.idempotencyKey),
+    uniqueIndex("payment_refunds_provider_refund_id_idx").on(table.providerRefundId),
+    index("payment_refunds_source_event_id_idx").on(table.sourceEventId),
+    index("payment_refunds_provider_transaction_id_idx").on(table.providerTransactionId),
 ]);

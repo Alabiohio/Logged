@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { usage, logs, projects } from "@/db/schema";
-import { getBillingConfig } from "./config";
+import { getBillingConfig, getPaygRateForSubscription } from "./config";
 import { getUserLimits } from "./entitlements";
+import { getUserSubscription } from "./subscription";
 import { eq, and, sql, count, gte, lte } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
@@ -160,42 +161,47 @@ export async function syncUserUsage(userId: string): Promise<void> {
 }
 
 export async function getPaygAccrual(userId: string) {
-  const [currentUsage, limits, config] = await Promise.all([
+  const [currentUsage, limits, config, subscription] = await Promise.all([
     getCurrentUsage(userId),
     getUserLimits(userId),
     getBillingConfig(),
+    getUserSubscription(userId),
   ]);
 
-  return calculatePaygAccrual(currentUsage.logsCount, limits.maxLogsPerMonth, config);
+  return calculatePaygAccrual(currentUsage.logsCount, limits.maxLogsPerMonth, config, subscription);
 }
 
 export async function getPaygAccrualForPeriod(userId: string, periodStart: Date) {
-  const [periodUsage, limits, config] = await Promise.all([
+  const [periodUsage, limits, config, subscription] = await Promise.all([
     getUsageForPeriod(userId, periodStart),
     getUserLimits(userId),
     getBillingConfig(),
+    getUserSubscription(userId),
   ]);
 
-  return calculatePaygAccrual(periodUsage?.logsCount ?? 0, limits.maxLogsPerMonth, config);
+  return calculatePaygAccrual(periodUsage?.logsCount ?? 0, limits.maxLogsPerMonth, config, subscription);
 }
 
 function calculatePaygAccrual(
   logsCount: number,
   includedLogs: number,
-  config: Awaited<ReturnType<typeof getBillingConfig>>
+  config: Awaited<ReturnType<typeof getBillingConfig>>,
+  subscription: Awaited<ReturnType<typeof getUserSubscription>>
 ) {
   const extraLogs = Math.max(0, logsCount - includedLogs);
   const logsPerUnit = config.payg.logsPerUnit;
-  const pricePerUnit = config.payg.pricePerUnit;
+  const rate = getPaygRateForSubscription(config, subscription);
 
   const billableUnits = extraLogs / logsPerUnit;
-  const estimatedAmount = Math.ceil(billableUnits) * pricePerUnit;
+  const estimatedAmount = Math.ceil(billableUnits) * rate.pricePerUnit;
 
   return {
     extraLogs,
+    includedLogs,
     billableUnits,
     estimatedAmount,
-    currency: config.wallet.currency,
+    currency: rate.currency,
+    pricePerUnit: rate.pricePerUnit,
   };
 }
 
@@ -204,14 +210,16 @@ export async function isOverPaygSpendingLimit(userId: string, additionalLogs = 0
   if (limits.paygSpendingLimit === null) {
     return false;
   }
-  const [currentUsage, config] = await Promise.all([
+  const [currentUsage, config, subscription] = await Promise.all([
     getCurrentUsage(userId),
     getBillingConfig(),
+    getUserSubscription(userId),
   ]);
   const accrual = calculatePaygAccrual(
     currentUsage.logsCount + additionalLogs,
     limits.maxLogsPerMonth,
-    config
+    config,
+    subscription
   );
   return accrual.estimatedAmount >= limits.paygSpendingLimit;
 }

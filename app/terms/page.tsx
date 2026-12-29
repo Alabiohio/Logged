@@ -68,7 +68,7 @@ export default function TermsPage() {
             <Wallet className="h-5 w-5 text-primary" />
             <h2 className="mt-3 text-sm font-bold text-text">Predictable Billing</h2>
             <p className="mt-1 text-xs leading-5 text-text-secondary">
-              Transparent subscriptions and optional Pay-As-You-Go prepaid wallet settlements via Paystack.
+              Transparent subscriptions and optional Pay-As-You-Go prepaid wallet settlements. New checkouts use Flutterwave; existing Paystack subscriptions continue renewing through Paystack until canceled or expired.
             </p>
           </div>
 
@@ -190,7 +190,7 @@ export default function TermsPage() {
                   <strong>Pay-As-You-Go Wallet:</strong> For log volume exceeding your monthly plan entitlement, Logged enables automated PAYG settlement via your prepaid wallet. Usage is billed in discrete unit blocks (as configured in your billing preferences). If your wallet balance is exhausted and spending limits are reached, over-quota log ingestion will be rejected until funds are deposited or the billing cycle resets.
                 </li>
                 <li>
-                  <strong>Payment Processing via Paystack:</strong> All payments, recurring card authorizations, and prepaid deposits are facilitated through <strong>Paystack</strong>. You authorize Paystack to charge your designated payment method for applicable subscription fees and wallet top-ups.
+                  <strong>Payment Processing:</strong> New payments, recurring subscriptions, and prepaid deposits are facilitated through <strong>Flutterwave</strong>. Existing Paystack subscriptions continue to be processed by <strong>Paystack</strong> until canceled or expired. You authorize the applicable payment provider to charge your designated payment method for subscription fees and wallet top-ups.
                 </li>
                 <li>
                   <strong>Cancellation &amp; Refunds:</strong> You may cancel a paid subscription at any time via the billing settings. Cancellations take effect at the conclusion of the current prepaid billing period. Except where explicitly required by law, subscription fees and prepaid wallet deposits are non-refundable once consumed.

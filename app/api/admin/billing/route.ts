@@ -1,9 +1,11 @@
 import { verifyAdmin } from "@/lib/admin-auth";
 import { db } from "@/lib/db";
-import { plans, settings, walletAccounts } from "@/db/schema";
-import { eq, ne } from "drizzle-orm";
+import { plans, settings } from "@/db/schema";
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { getPaystackPlanCode, getPaystackPlanCodeEnvName } from "@/lib/billing/paystack-plan-code";
+import { getProviderPlanId, getProviderPlanIdEnvName } from "@/lib/billing/flutterwave-plan-id";
+import { getFlutterwaveSecretHash, getFlutterwaveSecretKey } from "@/lib/flutterwave/client";
+import { toCurrencyMinorUnits } from "@/lib/billing/config";
 
 const EDITABLE_SETTINGS = new Set([
   "billingEnabled",
@@ -16,7 +18,7 @@ const EDITABLE_SETTINGS = new Set([
 
 type BillingSettingInput = {
   billingEnabled?: boolean;
-  paymentProvider?: "paystack";
+  paymentProvider?: "paystack" | "flutterwave";
   paygLogsPerUnit?: number;
   paygPricePerUnit?: number;
   walletCurrency?: string;
@@ -27,6 +29,16 @@ function validPositiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
+function validPositiveCurrencyAmount(value: unknown, currency: string): value is number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return false;
+  try {
+    toCurrencyMinorUnits(value, currency);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function validCurrency(value: unknown): value is string {
   if (typeof value !== "string" || !/^[A-Za-z]{3}$/.test(value)) return false;
   try {
@@ -35,6 +47,22 @@ function validCurrency(value: unknown): value is string {
   } catch {
     return false;
   }
+}
+
+function readPositiveCurrencyAmount(
+  value: string | undefined,
+  key: string,
+  currency: string
+): number | null {
+  if (value === undefined) return null;
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) {
+    throw new Error(`Billing setting "${key}" must be a positive currency amount.`);
+  }
+  const parsed = Number(value);
+  if (!validPositiveCurrencyAmount(parsed, currency)) {
+    throw new Error(`Billing setting "${key}" has unsupported precision for ${currency}.`);
+  }
+  return parsed;
 }
 
 function readBoolean(value: string | undefined, key: string): boolean | null {
@@ -74,10 +102,10 @@ function parseInput(body: unknown): BillingSettingInput | string {
     parsed.billingEnabled = values.billingEnabled;
   }
   if ("paymentProvider" in values) {
-    if (values.paymentProvider !== "paystack") {
-      return "Only the implemented Paystack provider can be selected.";
+    if (values.paymentProvider !== "paystack" && values.paymentProvider !== "flutterwave") {
+      return "Select Flutterwave or Paystack.";
     }
-    parsed.paymentProvider = "paystack";
+    parsed.paymentProvider = values.paymentProvider;
   }
   if ("walletCurrency" in values) {
     if (!validCurrency(values.walletCurrency)) {
@@ -85,13 +113,20 @@ function parseInput(body: unknown): BillingSettingInput | string {
     }
     parsed.walletCurrency = values.walletCurrency.toUpperCase();
   }
-  for (const key of ["paygLogsPerUnit", "paygPricePerUnit", "minimumWalletDeposit"] as const) {
+  for (const key of ["paygLogsPerUnit", "minimumWalletDeposit"] as const) {
     if (key in values) {
       if (!validPositiveInteger(values[key])) {
         return `${key} must be a positive integer.`;
       }
       parsed[key] = values[key];
     }
+  }
+  if ("paygPricePerUnit" in values) {
+    const currency = typeof values.walletCurrency === "string" ? values.walletCurrency.toUpperCase() : "USD";
+    if (!validPositiveCurrencyAmount(values.paygPricePerUnit, currency)) {
+      return "paygPricePerUnit must be a positive amount with supported currency precision.";
+    }
+    parsed.paygPricePerUnit = values.paygPricePerUnit;
   }
   return parsed;
 }
@@ -102,17 +137,25 @@ async function loadSettings() {
 }
 
 async function validateBillingReady(settingsByKey: Map<string, string>) {
-  if (settingsByKey.get("payment_provider") !== "paystack") {
-    return "Select the implemented Paystack provider before enabling billing.";
+  const providerName = settingsByKey.get("payment_provider") || "flutterwave";
+  if (providerName !== "paystack" && providerName !== "flutterwave") {
+    return `Payment provider "${providerName}" is not implemented.`;
   }
-  if (!process.env.PAYSTACK_SECRET_KEY) {
-    return "PAYSTACK_SECRET_KEY must be configured in the deployment environment.";
+  const credentialName = providerName === "flutterwave" ? "FLUTTERWAVE_SECRET_KEY" : "PAYSTACK_SECRET_KEY";
+  const credentialConfigured = providerName === "flutterwave"
+    ? Boolean(getFlutterwaveSecretKey())
+    : Boolean(process.env.PAYSTACK_SECRET_KEY);
+  if (!credentialConfigured) {
+    return `${credentialName} must be configured in the deployment environment.`;
+  }
+  if (providerName === "flutterwave" && !getFlutterwaveSecretHash()) {
+    return "FLUTTERWAVE_SECRET_HASH must be configured in the deployment environment.";
   }
   if (!validCurrency(settingsByKey.get("wallet_currency"))) {
     return "Configure a supported wallet currency before enabling billing.";
   }
 
-  for (const key of ["payg_logs_per_unit", "payg_price_per_unit", "minimum_wallet_deposit"]) {
+  for (const key of ["payg_logs_per_unit", "minimum_wallet_deposit", "legacy_payg_price_per_unit_ngn", "legacy_wallet_minimum_deposit_ngn"]) {
     try {
       readPositiveInteger(settingsByKey.get(key), key);
     } catch (error) {
@@ -121,6 +164,18 @@ async function validateBillingReady(settingsByKey: Map<string, string>) {
     if (!settingsByKey.has(key)) {
       return `Configure the "${key}" setting before enabling billing.`;
     }
+  }
+  try {
+    readPositiveCurrencyAmount(
+      settingsByKey.get("payg_price_per_unit"),
+      "payg_price_per_unit",
+      settingsByKey.get("wallet_currency") ?? "USD"
+    );
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Billing setting "payg_price_per_unit" is invalid.';
+  }
+  if (!settingsByKey.has("payg_price_per_unit")) {
+    return 'Configure the "payg_price_per_unit" setting before enabling billing.';
   }
 
   const activePaidPlans = await db
@@ -133,14 +188,14 @@ async function validateBillingReady(settingsByKey: Map<string, string>) {
     .where(eq(plans.isActive, true));
   const paidPlans = activePaidPlans.filter((plan) => plan.price > 0);
   if (paidPlans.length === 0) {
-    return "At least one active paid plan needs a billing interval and Paystack plan code.";
+    return "At least one active paid plan needs a billing interval and provider plan ID.";
   }
   for (const plan of paidPlans) {
     if (!plan.interval?.trim()) {
       return `The active ${plan.name} plan needs a billing interval.`;
     }
-    if (!getPaystackPlanCode(plan.name)) {
-      return `Set ${getPaystackPlanCodeEnvName(plan.name)} in the deployment environment.`;
+    if (!getProviderPlanId(plan.name, providerName)) {
+      return `Set ${getProviderPlanIdEnvName(plan.name, providerName)} in the deployment environment.`;
     }
   }
   return null;
@@ -149,7 +204,7 @@ async function validateBillingReady(settingsByKey: Map<string, string>) {
 async function serializeBillingSettings(values: Map<string, string>) {
   const configurationIssues: string[] = [];
   const paymentProvider = values.get("payment_provider") ?? null;
-  if (paymentProvider && paymentProvider !== "paystack") {
+  if (paymentProvider && paymentProvider !== "paystack" && paymentProvider !== "flutterwave") {
     configurationIssues.push(`Unsupported payment provider "${paymentProvider}".`);
   }
 
@@ -175,14 +230,21 @@ async function serializeBillingSettings(values: Map<string, string>) {
     billingEnabled: readValue(readBoolean, values.get("billing_enabled"), "billing_enabled"),
     paymentProvider,
     paygLogsPerUnit: readValue(readPositiveInteger, values.get("payg_logs_per_unit"), "payg_logs_per_unit"),
-    paygPricePerUnit: readValue(readPositiveInteger, values.get("payg_price_per_unit"), "payg_price_per_unit"),
+    paygPricePerUnit: readValue(
+      (value, key) => readPositiveCurrencyAmount(value, key, walletCurrency ?? "USD"),
+      values.get("payg_price_per_unit"),
+      "payg_price_per_unit"
+    ),
     walletCurrency: walletCurrency && validCurrency(walletCurrency) ? walletCurrency.toUpperCase() : null,
     minimumWalletDeposit: readValue(
       readPositiveInteger,
       values.get("minimum_wallet_deposit"),
       "minimum_wallet_deposit"
     ),
-    providerCredentialConfigured: Boolean(process.env.PAYSTACK_SECRET_KEY),
+    providerCredentialConfigured: paymentProvider === "paystack"
+      ? Boolean(process.env.PAYSTACK_SECRET_KEY)
+      : Boolean(getFlutterwaveSecretKey() && getFlutterwaveSecretHash()),
+    providerCredentialName: paymentProvider === "paystack" ? "PAYSTACK_SECRET_KEY" : "FLUTTERWAVE_SECRET_KEY",
     configurationIssues,
     billingReady: readinessIssue === null,
     readinessIssue,
@@ -227,19 +289,6 @@ export async function PATCH(request: Request) {
     const currentSettings = await loadSettings();
     const nextSettings = new Map(currentSettings);
     const updates: Record<string, string> = {};
-    if (parsed.walletCurrency !== undefined) {
-      const [walletWithDifferentCurrency] = await db
-        .select({ id: walletAccounts.id })
-        .from(walletAccounts)
-        .where(ne(walletAccounts.currency, parsed.walletCurrency))
-        .limit(1);
-      if (walletWithDifferentCurrency) {
-        return NextResponse.json(
-          { error: "Wallet currency cannot be changed while wallets with another currency exist." },
-          { status: 409 }
-        );
-      }
-    }
     if (parsed.billingEnabled !== undefined) {
       updates.billing_enabled = String(parsed.billingEnabled);
       nextSettings.set("billing_enabled", updates.billing_enabled);
@@ -267,7 +316,10 @@ export async function PATCH(request: Request) {
 
     const enablingBilling =
       parsed.billingEnabled === true && currentSettings.get("billing_enabled") !== "true";
-    if (enablingBilling) {
+    const switchingProvider =
+      parsed.paymentProvider !== undefined &&
+      parsed.paymentProvider !== currentSettings.get("payment_provider");
+    if (enablingBilling || (switchingProvider && currentSettings.get("billing_enabled") === "true")) {
       const readinessError = await validateBillingReady(nextSettings);
       if (readinessError) {
         return NextResponse.json({ error: readinessError }, { status: 400 });

@@ -108,7 +108,20 @@ export const auth = betterAuth({
             },
         }),
     ],
-    baseURL: APP_URL,
+    baseURL: {
+        allowedHosts: [
+            "localhost:3000",
+            "127.0.0.1:3000",
+            "logged.oheo.site",
+        ],
+        protocol: "auto",
+        fallback: APP_URL,
+    },
+    trustedOrigins: [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://logged.oheo.site",
+    ],
     onAPIError: {
         errorURL: "/auth-error",
     },

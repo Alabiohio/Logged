@@ -3,8 +3,14 @@ import { logs, usage, walletAccounts, walletTransactions, users } from "@/db/sch
 import crypto from "crypto";
 import type { NormalizedLog } from "./normalize";
 import { getCurrentPeriod } from "@/lib/billing/usage";
-import { getBillingConfig, getBillingEnabled } from "@/lib/billing/config";
+import {
+    getBillingConfig,
+    getBillingEnabled,
+    getPaygRateForSubscription,
+} from "@/lib/billing/config";
 import { getUserLimits } from "@/lib/billing/entitlements";
+import { getUserSubscription } from "@/lib/billing/subscription";
+import { fromWalletAmountUnits, toWalletAmountUnits } from "@/lib/billing/wallet-amounts";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
@@ -81,9 +87,9 @@ async function sendPaygDebitEmails(userId: string | undefined, debits: PaygDebit
                 await sendPaygUsagePaymentEmail({
                     to: user.email,
                     userName: user.name || "there",
-                    amount: Math.abs(debit.amount),
+                    amount: fromWalletAmountUnits(Math.abs(debit.amount), debit.currency),
                     currency: debit.currency,
-                    balanceAfter: debit.balanceAfter,
+                    balanceAfter: fromWalletAmountUnits(debit.balanceAfter, debit.currency),
                     idempotencyKey: `payg-usage-email-${debit.idempotencyKey}`,
                 });
             } catch (error) {
@@ -105,10 +111,11 @@ async function insertLogsAndUsage(
     const paygDebits: PaygDebitNotice[] = [];
 
     const { periodStart, periodEnd } = getCurrentPeriod();
-    const [limits, billingEnabled, config] = await Promise.all([
+    const [limits, billingEnabled, config, subscription] = await Promise.all([
         getUserLimits(userId),
         getBillingEnabled(),
         getBillingConfig(),
+        getUserSubscription(userId),
     ]);
 
     const currentRows = await tx
@@ -124,6 +131,8 @@ async function insertLogsAndUsage(
     const newUnits = billingEnabled && limits.paygEnabled
         ? Math.max(0, projectedUnits - currentUnits)
         : 0;
+    const paygRate = getPaygRateForSubscription(config, subscription);
+    const debitAmount = toWalletAmountUnits(paygRate.pricePerUnit, paygRate.currency);
 
     for (let unit = 1; unit <= newUnits; unit++) {
         const idempotencyKey = `payg:${userId}:${periodStart.toISOString()}:${currentUnits + unit}`;
@@ -137,11 +146,14 @@ async function insertLogsAndUsage(
         const wallet = await tx
             .select()
             .from(walletAccounts)
-            .where(eq(walletAccounts.userId, userId))
+            .where(and(
+                eq(walletAccounts.userId, userId),
+                eq(walletAccounts.currency, paygRate.currency),
+            ))
             .limit(1);
         if (!wallet[0]) throw new Error("PAYG wallet is not available");
 
-        const amount = config.payg.pricePerUnit;
+        const amount = debitAmount;
         const updated = await tx
             .update(walletAccounts)
             .set({ balance: sql`${walletAccounts.balance} - ${amount}`, updatedAt: new Date() })

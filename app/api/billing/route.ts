@@ -53,6 +53,12 @@ export async function GET() {
     const currentPlan = subWithPlan && subWithPlan.subscription.status !== "expired"
       ? subWithPlan.plan
       : configuredPlans.find((availablePlan) => availablePlan.name === "free");
+    const currentBillingCurrency = subWithPlan?.subscription.paymentProvider === "paystack"
+      ? subWithPlan.subscription.billingCurrency
+      : null;
+    const currentBillingAmount = currentBillingCurrency === "NGN"
+      ? subWithPlan?.subscription.billingAmount
+      : null;
     const availablePlans = configuredPlans.filter(
       (configuredPlan) => configuredPlan.isActive || configuredPlan.id === currentPlan?.id
     );
@@ -62,8 +68,8 @@ export async function GET() {
         id: currentPlan?.id ?? "free",
         name: currentPlan?.displayName ?? "Plan unavailable",
         code: planCode,
-        price: currentPlan?.price ?? null,
-        currency: currentPlan?.currency ?? null,
+        price: currentBillingAmount ?? currentPlan?.price ?? null,
+        currency: currentBillingCurrency ?? currentPlan?.currency ?? null,
         interval: currentPlan?.interval ?? null,
         maxLogsPerMonth: limits.maxLogsPerMonth,
         maxProjects: limits.maxProjects,
@@ -91,6 +97,7 @@ export async function GET() {
             currentPeriodStart: subWithPlan.subscription.currentPeriodStart,
             currentPeriodEnd: subWithPlan.subscription.currentPeriodEnd,
             cancelAtPeriodEnd: subWithPlan.subscription.cancelAtPeriodEnd,
+            paymentProvider: subWithPlan.subscription.paymentProvider,
             paystackCustomerCode: subWithPlan.subscription.paystackCustomerCode,
           }
         : null,
